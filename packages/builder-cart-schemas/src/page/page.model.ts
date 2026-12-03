@@ -1200,6 +1200,15 @@ export const createPageModel = (props: PageModelInputProps): ModelShape => {
         ],
         defaultCollapsed: true,
       },
+      {
+        name: 'excludeFromSitemap',
+        friendlyName: 'Exclude from Sitemap',
+        type: 'boolean',
+        required: false,
+        localized: false,
+        defaultCollapsed: true,
+        helperText: 'Excludes this page from the sitemap even when it is indexable (Robots Meta `noindex` is off)',
+      },
     ],
     editingUrlLogic: 'return `' + editUrl + '${targeting.urlPath}?builder.preview=true&builder.frameEditing=true`',
   };
@@ -1230,6 +1239,7 @@ type BasePageData = {
     noImageIndex?: boolean;
     noSnippet?: boolean;
   };
+  excludeFromSitemap?: boolean;
 };
 
 export type BuilderPdpPageContent = BuilderContent &

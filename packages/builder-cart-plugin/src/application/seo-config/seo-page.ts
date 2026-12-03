@@ -72,6 +72,7 @@ interface SeoData {
   description?: string;
   seoImage?: string;
   robotsMeta?: RobotsMeta;
+  excludeFromSitemap?: boolean;
   search?: { title?: string; description?: string; hide?: boolean; content?: string };
   blog?: { snippet?: string; thumbnail?: string };
 }
@@ -119,7 +120,7 @@ export const auditPage = (page: PageEntry): PageAudit => {
   const search = data.search ?? {};
 
   const published = (page as { published?: string }).published === 'published';
-  const inSitemap = published && !robots.noIndex;
+  const inSitemap = published && !robots.noIndex && !data.excludeFromSitemap;
 
   // Run the meta-completeness checks the same way for every page, then route
   // them by intent: on a deliberately noindexed page these gaps are excluded
