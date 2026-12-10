@@ -496,6 +496,19 @@ export const createPageModel = (props: PageModelInputProps): ModelShape => {
                     defaultCollapsed: false,
                   },
                   {
+                    name: 'showPerDayPrice',
+                    friendlyName: 'Show Per Day Price',
+                    type: 'boolean',
+                    localized: true,
+                    defaultValue: {
+                      '@type': '@builder.io/core:LocalizedValue',
+                      Default: false,
+                    },
+                    required: false,
+                    helperText: 'Display the per-day price on each offer option',
+                    defaultCollapsed: false,
+                  },
+                  {
                     name: 'scrollToTopOffset',
                     friendlyName: 'Scroll to Top Offset (px)',
                     type: 'number',
@@ -1282,6 +1295,7 @@ export type BuilderPdpPageContent = BuilderContent &
               savingsType?: OfferSelectorSavingsType;
               showMemberPriceMessage?: boolean;
               showSubscriptionPriceMessage?: boolean;
+              showPerDayPrice?: boolean;
               scrollToTopOffset?: number;
               hideSubscriptionVariants?: boolean;
               disableGuestSubscriptions?: boolean;
