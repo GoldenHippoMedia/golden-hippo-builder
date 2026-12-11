@@ -17,7 +17,11 @@ import {
   itemDisplayName,
   itemInternalName,
   groupProductCount,
+  groupDefaultCount,
   resolveGroupChildren,
+  staleGroupDefaultIds,
+  ALL_ITEMS,
+  type ListFilter,
   type ProductListItem,
 } from '../list-items';
 
@@ -53,6 +57,20 @@ interface ProductListProps {
   ingredientsById: Map<string, BuilderIngredientContent>;
   useCasesById: Map<string, BuilderProductUseCaseContent>;
   onSelect: (productId: string) => void;
+  filter?: ListFilter;
+  canWrite?: boolean;
+  onSetGroupDefault?: (productId: string, makeDefault: boolean) => void;
+  savingDefault?: boolean;
+}
+
+/** State of the per-product "Default" control shown on rows nested under a group. */
+interface DefaultControl {
+  isGroupDefault: boolean;
+  canWrite: boolean;
+  saving: boolean;
+  onChange: (isGroupDefault: boolean) => void;
+  /** Flagged default but in no group: shown as a warning so it can be cleared. */
+  stale?: boolean;
 }
 
 type ChipVariant = 'tag' | 'category' | 'ingredient' | 'useCase';
@@ -74,25 +92,22 @@ const TagChip: React.FC<{ label: string; variant?: ChipVariant }> = ({ label, va
   </span>
 );
 
-/**
- * A labeled row of chips ("Categories: [a] [b]") with a shared empty-state
- * placeholder, so categories and tags render through the same markup.
- */
+/** A labeled row of chips ("Categories: [a] [b]"); renders nothing when there are none. */
 const ChipGroup: React.FC<{
   label: string;
   labels: string[];
-  emptyText: string;
   variant: ChipVariant;
-}> = ({ label, labels, emptyText, variant }) => (
-  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-    <span className="text-[11px] font-medium text-[var(--text-muted)]">{label}:</span>
-    {labels.length > 0 ? (
-      labels.map((l, i) => <TagChip key={`${l}-${i}`} label={l} variant={variant} />)
-    ) : (
-      <span className="text-[11px] text-[var(--text-muted)] italic">{emptyText}</span>
-    )}
-  </div>
-);
+}> = ({ label, labels, variant }) => {
+  if (labels.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+      <span className="text-[11px] font-medium text-[var(--text-muted)]">{label}:</span>
+      {labels.map((l, i) => (
+        <TagChip key={`${l}-${i}`} label={l} variant={variant} />
+      ))}
+    </div>
+  );
+};
 
 const HiddenPill: React.FC = () => (
   <span
@@ -149,6 +164,53 @@ const CartLineThumb: React.FC<{ src?: string; alt: string; caption?: string; hid
   </div>
 );
 
+/**
+ * Marks a grouped product as the group's default selection (e.g. default
+ * flavor). Turning one on clears the current default in every group the product
+ * belongs to. Read-only users see only a badge on the current default.
+ */
+const DefaultToggle: React.FC<DefaultControl> = ({ isGroupDefault, canWrite, saving, onChange, stale = false }) => {
+  const label = stale ? 'Default (no group)' : 'Default';
+  const title = stale
+    ? 'Still marked default, but this product is not in any group. Uncheck to clear it.'
+    : isGroupDefault
+      ? 'Default selection for this group. Uncheck to clear the default.'
+      : 'Make this the default selection for this group (replaces the current default)';
+  const onStyle = stale
+    ? 'border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]'
+    : 'border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]';
+  if (!canWrite) {
+    return isGroupDefault ? (
+      <span
+        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${onStyle}`}
+        title={title}
+      >
+        {label}
+      </span>
+    ) : null;
+  }
+  return (
+    // The wrapping <label> is linked to its checkbox by HTML, so clicking the text toggles it.
+    <label
+      className={`inline-flex select-none items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+        isGroupDefault ? onStyle : 'border-[var(--border-glass)] bg-[var(--bg-glass)] text-[var(--text-secondary)]'
+      } ${saving ? 'cursor-wait opacity-60' : 'cursor-pointer hover:bg-[var(--bg-glass-hover)]'}`}
+      title={title}
+    >
+      <input
+        type="checkbox"
+        checked={isGroupDefault}
+        disabled={saving}
+        onChange={(e) => onChange(e.target.checked)}
+        className={`h-3.5 w-3.5 cursor-pointer rounded border-[var(--border-glass)] disabled:cursor-wait ${
+          stale ? 'accent-[var(--warning)]' : 'accent-[var(--accent)]'
+        }`}
+      />
+      {label}
+    </label>
+  );
+};
+
 const ProductRow: React.FC<{
   product: BuilderProductContent;
   hidden: boolean;
@@ -157,7 +219,9 @@ const ProductRow: React.FC<{
   ingredientLabels: string[];
   useCaseLabels: string[];
   onSelect: () => void;
-}> = ({ product, hidden, tagLabels, categoryLabels, ingredientLabels, useCaseLabels, onSelect }) => {
+  /** Present only for products nested under a group. */
+  defaultControl?: DefaultControl;
+}> = ({ product, hidden, tagLabels, categoryLabels, ingredientLabels, useCaseLabels, onSelect, defaultControl }) => {
   const data = product.data;
   const displayName = text(data?.displayName) || data?.name || '(Untitled product)';
   const image = data?.featuredImage;
@@ -174,18 +238,14 @@ const ProductRow: React.FC<{
       <div className="flex-1 min-w-0">
         <div className="text-sm font-semibold text-[var(--text-primary)] truncate">{displayName}</div>
         {showInternalName && <div className="text-[11px] text-[var(--text-muted)] truncate">{internalName}</div>}
-        <ChipGroup label="Tags" labels={tagLabels} emptyText="No tags assigned" variant="tag" />
-        <ChipGroup label="Categories" labels={categoryLabels} emptyText="No categories assigned" variant="category" />
-        <ChipGroup
-          label="Ingredients"
-          labels={ingredientLabels}
-          emptyText="No ingredients assigned"
-          variant="ingredient"
-        />
-        <ChipGroup label="Use Cases" labels={useCaseLabels} emptyText="No use cases assigned" variant="useCase" />
+        <ChipGroup label="Tags" labels={tagLabels} variant="tag" />
+        <ChipGroup label="Categories" labels={categoryLabels} variant="category" />
+        <ChipGroup label="Ingredients" labels={ingredientLabels} variant="ingredient" />
+        <ChipGroup label="Use Cases" labels={useCaseLabels} variant="useCase" />
       </div>
 
       <div className="flex flex-shrink-0 items-center gap-2">
+        {defaultControl && <DefaultToggle {...defaultControl} />}
         {product.id && (
           <a
             href={builderContentUrl(product.id)}
@@ -223,7 +283,23 @@ const ProductRow: React.FC<{
   );
 };
 
-const GroupRow: React.FC<{ group: BuilderProductGroupContent; li: ProductListItem }> = ({ group, li }) => {
+/** Summary of the group's default, with a warning when more than one product claims it. */
+const GroupDefaultStatus: React.FC<{ count: number }> = ({ count }) => {
+  if (count === 0) return <span> · No default</span>;
+  if (count === 1) return null;
+  return (
+    <span className="font-medium text-[var(--warning)]" title="Only one product per group should be the default">
+      {' '}
+      · {count} defaults: uncheck all but one
+    </span>
+  );
+};
+
+const GroupRow: React.FC<{ group: BuilderProductGroupContent; li: ProductListItem; defaultCount: number }> = ({
+  group,
+  li,
+  defaultCount,
+}) => {
   const data = group.data;
   const displayName = itemDisplayName(li);
   const image = data?.featuredImage;
@@ -244,6 +320,7 @@ const GroupRow: React.FC<{ group: BuilderProductGroupContent; li: ProductListIte
         {showInternalName && <div className="text-[11px] text-[var(--text-muted)] truncate">{internalName}</div>}
         <div className="mt-1.5 text-[11px] text-[var(--text-muted)]">
           {count} product{count === 1 ? '' : 's'}
+          {count > 0 && <GroupDefaultStatus count={defaultCount} />}
         </div>
       </div>
 
@@ -279,6 +356,13 @@ const GroupRow: React.FC<{ group: BuilderProductGroupContent; li: ProductListIte
   );
 };
 
+const emptyListMessage = (filter: ListFilter, query: string): string => {
+  if (query) return `No ${filter.kind === 'groups' ? 'groups' : 'products'} match "${query}"`;
+  if (filter.kind === 'taxonomy') return 'No products match this filter.';
+  if (filter.kind === 'groups') return 'No product groups are configured for this brand yet.';
+  return 'No products are configured for this brand yet.';
+};
+
 const ProductList: React.FC<ProductListProps> = ({
   products,
   groups = [],
@@ -287,6 +371,10 @@ const ProductList: React.FC<ProductListProps> = ({
   ingredientsById,
   useCasesById,
   onSelect,
+  filter = ALL_ITEMS,
+  canWrite = false,
+  onSetGroupDefault,
+  savingDefault = false,
 }) => {
   const [query, setQuery] = useState('');
 
@@ -298,11 +386,14 @@ const ProductList: React.FC<ProductListProps> = ({
     return map;
   }, [products]);
 
-  const items = useMemo(() => buildListItems(products, groups), [products, groups]);
+  const items = useMemo(() => buildListItems(products, groups, filter), [products, groups, filter]);
   const filtered = useMemo(() => filterListItems(items, query, productsById), [items, query, productsById]);
+  const staleDefaults = useMemo(() => staleGroupDefaultIds(products, groups), [products, groups]);
+
+  const canSetDefault = (id?: string) => canWrite && Boolean(onSetGroupDefault) && Boolean(id);
 
   // Products (top-level or nested under a group) all render through the same row.
-  const renderProductRow = (product: BuilderProductContent, key: string) => (
+  const renderProductRow = (product: BuilderProductContent, key: string, defaultControl?: DefaultControl) => (
     <ProductRow
       key={key}
       product={product}
@@ -312,6 +403,7 @@ const ProductList: React.FC<ProductListProps> = ({
       ingredientLabels={resolveRefLabels(product.data?.ingredients, 'ingredient', ingredientsById)}
       useCaseLabels={resolveRefLabels(product.data?.useCases, 'useCase', useCasesById)}
       onSelect={() => product.id && onSelect(product.id)}
+      defaultControl={defaultControl}
     />
   );
 
@@ -331,17 +423,32 @@ const ProductList: React.FC<ProductListProps> = ({
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          message={query ? `No products match "${query}"` : 'No products are configured for this brand yet.'}
-        />
+        <EmptyState message={emptyListMessage(filter, query)} />
       ) : (
         <div className="space-y-2">
           {filtered.map((li, i) => {
-            if (li.kind !== 'group') return renderProductRow(li.item, li.item.id ?? `product-row-${i}`);
-            const children = resolveGroupChildren(li.item, productsById);
+            if (li.kind !== 'group') {
+              const product = li.item;
+              const stale = Boolean(product.id && staleDefaults.has(product.id));
+              return renderProductRow(
+                product,
+                product.id ?? `product-row-${i}`,
+                stale
+                  ? {
+                      isGroupDefault: true,
+                      stale: true,
+                      canWrite: canSetDefault(product.id),
+                      saving: savingDefault,
+                      onChange: (on) => product.id && onSetGroupDefault?.(product.id, on),
+                    }
+                  : undefined,
+              );
+            }
+            const group = li.item;
+            const children = resolveGroupChildren(group, productsById);
             return (
               <div key={li.item.id ?? `group-row-${i}`} className="space-y-2">
-                <GroupRow group={li.item} li={li} />
+                <GroupRow group={group} li={li} defaultCount={groupDefaultCount(group, productsById)} />
                 {children.map((child, j) => {
                   const childKey = child.id ?? `group-${i}-child-${j}`;
                   const isLast = j === children.length - 1;
@@ -357,7 +464,12 @@ const ProductList: React.FC<ProductListProps> = ({
                         }`}
                       />
                       <span aria-hidden="true" className="absolute left-2 top-1/2 h-px w-4 bg-[var(--border-glass)]" />
-                      {renderProductRow(child, childKey)}
+                      {renderProductRow(child, childKey, {
+                        isGroupDefault: child.data?.isGroupDefault === true,
+                        canWrite: canSetDefault(child.id),
+                        saving: savingDefault,
+                        onChange: (on) => child.id && onSetGroupDefault?.(child.id, on),
+                      })}
                     </div>
                   );
                 })}

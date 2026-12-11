@@ -7,6 +7,7 @@ import type {
   BuilderIngredientContent,
   BuilderProductUseCaseContent,
 } from '@goldenhippo/builder-shared-schemas';
+import type { BuilderProductGroupContent } from '@goldenhippo/builder-cart-schemas';
 import BuilderApi from '../../../services/builder-api';
 import ChipMultiSelect, { type ChipOption } from './chip-multi-select';
 import ProductCardPreview from './product-card-preview';
@@ -21,6 +22,7 @@ import {
 } from '../product-fields';
 import { FLAT, buildFieldPatch, readFieldValue, setByPath } from '../product-data';
 import { builderContentUrl } from '../builder-urls';
+import { groupsContainingProduct, itemDisplayName } from '../list-items';
 
 interface ProductDetailProps {
   product: BuilderProductContent;
@@ -29,10 +31,12 @@ interface ProductDetailProps {
   categories: BuilderProductCategoryContent[];
   ingredients: BuilderIngredientContent[];
   useCases: BuilderProductUseCaseContent[];
+  groups: BuilderProductGroupContent[];
   locales: string[];
   /** When false, the user has read-only access — editing controls are disabled. */
   canWrite: boolean;
   onBack: () => void;
+  onShowGroups: () => void;
   onSaved: (updated: BuilderProductContent) => void;
 }
 
@@ -157,9 +161,11 @@ const ProductDetail: React.FC<ProductDetailProps> = ({
   categories,
   ingredients,
   useCases,
+  groups,
   locales,
   canWrite,
   onBack,
+  onShowGroups,
   onSaved,
 }) => {
   const defaultLocale = locales[0] ?? DEFAULT_LOCALE;
@@ -176,6 +182,11 @@ const ProductDetail: React.FC<ProductDetailProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  const memberGroups = useMemo(
+    () => (product.id ? groupsContainingProduct(groups, product.id) : []),
+    [groups, product.id],
+  );
 
   // Reset when a different product is opened.
   useEffect(() => {
@@ -445,6 +456,53 @@ const ProductDetail: React.FC<ProductDetailProps> = ({
     }
   };
 
+  // Read-only here: the group default is exclusive across a product's groups, so it
+  // is changed in one place only (the Default checkbox in the list's group view).
+  // Only shown for products in a group: there is nothing to be the default of otherwise.
+  const renderGroupDefault = (): React.ReactNode => {
+    const isDefault = product.data?.isGroupDefault === true;
+    if (memberGroups.length === 0) {
+      // Not in a group: nothing to show, unless a default flag was left behind (see staleGroupDefaultIds).
+      if (!isDefault) return null;
+      return (
+        <div key="isGroupDefault" className="text-[11px] text-[var(--warning)]">
+          Still marked as a group default, but this product is not in any group. Clear it from the product list: uncheck{' '}
+          <span className="font-semibold">Default (no group)</span> on this product.
+        </div>
+      );
+    }
+    const groupNames = memberGroups.map((g) => itemDisplayName({ kind: 'group', item: g })).join(', ');
+    return (
+      <div key="isGroupDefault" className="flex items-start justify-between gap-3">
+        <div className="flex-1">
+          <div className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
+            Group default
+            <span
+              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                isDefault
+                  ? 'border-[var(--accent)]/30 bg-[var(--accent)]/10 text-[var(--accent)]'
+                  : 'border-[var(--border-glass)] text-[var(--text-muted)]'
+              }`}
+            >
+              {isDefault ? 'Yes' : 'No'}
+            </span>
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            The product shown first when its group loads ({groupNames}). Change it from the product list: open the
+            Groups view and check <span className="font-semibold">Default</span> on the product.
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onShowGroups}
+          className="flex-shrink-0 cursor-pointer rounded-lg border border-[var(--border-glass)] bg-[var(--bg-glass)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-glass-hover)] hover:text-[var(--accent)]"
+        >
+          Go to groups →
+        </button>
+      </div>
+    );
+  };
+
   const renderSectionBody = (sectionId: FieldSection): React.ReactNode => {
     const fields = PRODUCT_FORM_FIELDS.filter((f) => f.section === sectionId);
     const nodes: React.ReactNode[] = [];
@@ -461,6 +519,7 @@ const ProductDetail: React.FC<ProductDetailProps> = ({
         nodes.push(renderField(fields[i++]));
       }
     }
+    if (sectionId === 'stock') nodes.push(renderGroupDefault());
     return nodes;
   };
 
