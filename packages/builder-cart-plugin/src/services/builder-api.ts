@@ -217,7 +217,11 @@ class BuilderApi {
   }
 
   async saveProduct(productId: string, data: Record<string, any>): Promise<void> {
-    const resp = await fetch(`https://builder.io/api/v1/write/product/${productId}`, {
+    await this.patchEntry('product', productId, data);
+  }
+
+  private async patchEntry(model: string, entryId: string, data: Record<string, any>): Promise<void> {
+    const resp = await fetch(`https://builder.io/api/v1/write/${model}/${entryId}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -227,7 +231,7 @@ class BuilderApi {
     });
     if (!resp.ok) {
       const body = await resp.text();
-      throw new Error(`Failed to save product: ${resp.status} ${body}`);
+      throw new Error(`Failed to save ${model}: ${resp.status} ${body}`);
     }
   }
 

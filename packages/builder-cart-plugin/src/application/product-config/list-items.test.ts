@@ -2,12 +2,19 @@ import { describe, it, expect } from 'vitest';
 import type { BuilderProductContent } from '@goldenhippo/builder-shared-schemas';
 import {
   buildListItems,
+  countProductsByTaxonomy,
+  groupsContainingProduct,
+  otherGroupDefaults,
+  productTaxonomyIds,
   filterListItems,
   getGroupedProductIds,
   groupProductCount,
   isItemHidden,
   itemDisplayName,
   resolveGroupChildren,
+  planGroupDefaultChange,
+  staleGroupDefaultIds,
+  groupDefaultCount,
   type ProductListItem,
 } from './list-items';
 
@@ -130,5 +137,131 @@ describe('filterListItems', () => {
 
   it('keeps a group when a nested child product matches', () => {
     expect(filterListItems(items, 'chicken flavor', products).map((li) => li.item.id)).toEqual(['g1']);
+  });
+});
+
+describe('buildListItems filters', () => {
+  const tagRef = (id: string) => ({ tag: { id } });
+  const a = product({ displayName: LV('Apple'), tags: LV([tagRef('t1')]) }, 'a');
+  const b = product({ displayName: LV('Berry'), tags: LV([tagRef('t1'), tagRef('t2')]) }, 'b');
+  const c = product({ displayName: LV('Cherry'), categories: LV([{ category: { id: 'c1' } }]) }, 'c');
+  const g = group({ displayName: LV('Flavors'), products: [ref('a'), ref('b')] }, 'g');
+  const names = (items: ProductListItem[]) => items.map(itemDisplayName);
+
+  it('all: groups plus ungrouped products', () => {
+    expect(names(buildListItems([a, b, c], [g], { kind: 'all' }))).toEqual(['Cherry', 'Flavors']);
+  });
+
+  it('products: every product flat, grouped ones included', () => {
+    expect(names(buildListItems([a, b, c], [g], { kind: 'products' }))).toEqual(['Apple', 'Berry', 'Cherry']);
+  });
+
+  it('groups: only groups', () => {
+    expect(names(buildListItems([a, b, c], [g], { kind: 'groups' }))).toEqual(['Flavors']);
+  });
+
+  it('taxonomy: products referencing that entry, flat', () => {
+    expect(names(buildListItems([a, b, c], [g], { kind: 'taxonomy', taxonomy: 'tag', id: 't2' }))).toEqual(['Berry']);
+    expect(names(buildListItems([a, b, c], [g], { kind: 'taxonomy', taxonomy: 'tag', id: 't1' }))).toEqual([
+      'Apple',
+      'Berry',
+    ]);
+    expect(names(buildListItems([a, b, c], [g], { kind: 'taxonomy', taxonomy: 'category', id: 'c1' }))).toEqual([
+      'Cherry',
+    ]);
+  });
+
+  it('countProductsByTaxonomy counts each product once per entry', () => {
+    const dup = product({ tags: LV([tagRef('t1'), tagRef('t1')]) }, 'd');
+    const counts = countProductsByTaxonomy([a, b, c, dup], 'tag');
+    expect(counts.get('t1')).toBe(3);
+    expect(counts.get('t2')).toBe(1);
+  });
+
+  it('productTaxonomyIds reads each taxonomy from its own field and ref key', () => {
+    const p = product(
+      {
+        categories: LV([{ category: { id: 'c1' } }]),
+        ingredients: LV([{ ingredient: { id: 'i1' } }, { ingredient: { id: 'i2' } }]),
+        useCases: LV([{ useCase: { id: 'u1' } }]),
+      },
+      'p',
+    );
+    expect(productTaxonomyIds(p, 'category')).toEqual(['c1']);
+    expect(productTaxonomyIds(p, 'ingredient')).toEqual(['i1', 'i2']);
+    expect(productTaxonomyIds(p, 'useCase')).toEqual(['u1']);
+    expect(productTaxonomyIds(p, 'tag')).toEqual([]);
+  });
+});
+
+describe('group default helpers', () => {
+  const a = product({ isGroupDefault: true }, 'a');
+  const b = product({}, 'b');
+  const c = product({ isGroupDefault: true }, 'c');
+  const g1 = group({ products: [ref('a'), ref('b')] }, 'g1');
+  const g2 = group({ products: [ref('b'), ref('c')] }, 'g2');
+  const g3 = group({ products: [ref('c')] }, 'g3');
+
+  it('groupsContainingProduct finds every group referencing the product', () => {
+    expect(groupsContainingProduct([g1, g2, g3], 'b').map((g) => g.id)).toEqual(['g1', 'g2']);
+    expect(groupsContainingProduct([g1, g2, g3], 'x')).toEqual([]);
+  });
+
+  it('otherGroupDefaults lists the defaults a product would displace, across all its groups', () => {
+    const result = otherGroupDefaults('b', [g1, g2], byId([a, b, c]));
+    expect(result.map((r) => [r.product.id, r.groups.map((g) => g.id)])).toEqual([
+      ['a', ['g1']],
+      ['c', ['g2']],
+    ]);
+  });
+
+  it('otherGroupDefaults ignores the product itself and groups it shares once per product', () => {
+    const shared = group({ products: [ref('a'), ref('c')] }, 'g4');
+    const result = otherGroupDefaults('a', [g1, shared], byId([a, b, c]));
+    expect(result.map((r) => [r.product.id, r.groups.map((g) => g.id)])).toEqual([['c', ['g4']]]);
+  });
+
+  it('planGroupDefaultChange clears the current default in every group the product is in, then sets it', () => {
+    expect(planGroupDefaultChange('b', true, [g1, g2, g3], byId([a, b, c]))).toEqual([
+      { id: 'a', isGroupDefault: false },
+      { id: 'c', isGroupDefault: false },
+      { id: 'b', isGroupDefault: true },
+    ]);
+  });
+
+  it('planGroupDefaultChange leaves groups the product is not in alone', () => {
+    // c is default in g2 and g3; making a default (only in g1) must not touch c.
+    expect(planGroupDefaultChange('a', true, [g1, g2, g3], byId([a, b, c]))).toEqual([
+      { id: 'a', isGroupDefault: true },
+    ]);
+  });
+
+  it('planGroupDefaultChange only clears the product itself when turning it off', () => {
+    expect(planGroupDefaultChange('a', false, [g1, g2, g3], byId([a, b, c]))).toEqual([
+      { id: 'a', isGroupDefault: false },
+    ]);
+  });
+});
+
+describe('group default health checks', () => {
+  const inGroup = product({ isGroupDefault: true }, 'in-group');
+  const orphan = product({ isGroupDefault: true }, 'orphan');
+  const plain = product({}, 'plain');
+  const second = product({ isGroupDefault: true }, 'second');
+  const g = group({ products: [ref('in-group'), ref('plain')] }, 'g');
+
+  it('staleGroupDefaultIds finds defaults that belong to no group', () => {
+    expect([...staleGroupDefaultIds([inGroup, orphan, plain], [g])]).toEqual(['orphan']);
+  });
+
+  it('staleGroupDefaultIds is empty when every default is grouped', () => {
+    expect(staleGroupDefaultIds([inGroup, plain], [g]).size).toBe(0);
+  });
+
+  it('groupDefaultCount counts the defaults in a group, so more than one shows a conflict', () => {
+    const conflicted = group({ products: [ref('in-group'), ref('second'), ref('plain')] }, 'c');
+    expect(groupDefaultCount(g, byId([inGroup, plain]))).toBe(1);
+    expect(groupDefaultCount(conflicted, byId([inGroup, second, plain]))).toBe(2);
+    expect(groupDefaultCount(group({ products: [ref('plain')] }), byId([plain]))).toBe(0);
   });
 });

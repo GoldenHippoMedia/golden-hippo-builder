@@ -148,6 +148,18 @@ export const createProductModel = (request: ProductModelProps): ModelShape => {
         helperText: 'When true, this product will not be displayed in product grids or search results for this locale',
       },
       {
+        name: 'isGroupDefault',
+        friendlyName: 'Group Default',
+        type: 'boolean',
+        required: false,
+        localized: false,
+        defaultValue: false,
+        defaultCollapsed: true,
+        // This field is hidden from Builder because the UX to set default can be little complicated. Our plugin makes it clear which product is the default within a group.
+        hidden: true,
+        helperText: 'When true, this product is the default selection within its product group.',
+      },
+      {
         name: 'outOfStock',
         friendlyName: 'Out of Stock',
         type: 'boolean',
@@ -647,6 +659,7 @@ export type BuilderProductContent = BuilderContent &
         plural: string;
       };
       hidden?: boolean;
+      isGroupDefault?: boolean;
       outOfStock?: boolean;
       cartOutOfStock?: boolean;
       upc?: string;
