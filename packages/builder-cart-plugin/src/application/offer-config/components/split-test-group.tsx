@@ -74,7 +74,7 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
   // Re-sync local weights whenever the saved ratios change (after a save, add/remove, or refresh).
   useEffect(() => {
     setPercents(Object.fromEntries(rows.map((r) => [r.id, r.percent])));
-  }, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signature]);
 
   const dirty = rows.some((r) => percents[r.id] !== r.percent);
   const total = Math.round(Object.values(percents).reduce((sum, v) => sum + v, 0) * 100) / 100;
