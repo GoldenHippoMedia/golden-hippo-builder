@@ -174,3 +174,14 @@ describe('getSplitTestAssignmentById / applySplitTestAssignment', () => {
     expect(applySplitTestAssignment(e, getSplitTestAssignmentById(e, 'flow1')!)).toBe(e);
   });
 });
+
+describe('entries typed as Builder content', () => {
+  it("ignores variations whose value is undefined, which Builder's own type allows", () => {
+    const e = entry('running', {
+      variations: { gone: undefined, v1: { id: 'v1', name: 'Variant B', testRatio: 0.5, data: {} } },
+    });
+
+    expect(getSplitTestVariants(e).map((v) => v.id)).toEqual(['flow1', 'v1']);
+    expect(getSplitTestAssignmentById(e, 'gone')).toBeNull();
+  });
+});

@@ -6,12 +6,23 @@ import type { BuilderOfferFlowData } from '../data/offer-flow.model';
  */
 export const SPLIT_TEST_VARIANT_FIELDS = ['steps', 'stepTarget'] as const;
 
-/** Minimal structural shape of a Builder entry with native A/B variations. */
+/** A Builder variation, as loosely as its own `BuilderContentVariation` type describes it (data is an open record). */
+export type SplitTestVariation = {
+  id?: string;
+  name?: string;
+  testRatio?: number;
+  data?: Partial<BuilderOfferFlowData> | { [key: string]: any };
+};
+
+/**
+ * Minimal structural shape of a Builder entry with native A/B variations. Matches Builder's own content type, whose
+ * `variations` map may hold `undefined` values, so a fetched `BuilderOfferFlowContent` can be passed straight in.
+ */
 export type SplitTestEntry = {
   id?: string;
   testRatio?: number;
   data?: BuilderOfferFlowData;
-  variations?: Record<string, { id?: string; name?: string; testRatio?: number; data?: Partial<BuilderOfferFlowData> }>;
+  variations?: Record<string, SplitTestVariation | undefined>;
 };
 
 export type SplitTestVariant = {
@@ -37,12 +48,18 @@ const CONTROL_NAME = 'Control';
 /** All variants of an entry (control first) with weights normalized to sum to 1. Control gets the leftover ratio. */
 export const getSplitTestVariants = (entry: SplitTestEntry): SplitTestVariant[] => {
   const entryId = entry.id ?? '';
-  const variations = Object.entries(entry.variations ?? {}).map(([key, v]) => ({
-    id: v.id ?? key,
-    name: v.name ?? v.id ?? key,
-    ratio: Math.max(0, v.testRatio ?? 0),
-    data: v.data ?? {},
-  }));
+  const variations = Object.entries(entry.variations ?? {}).flatMap(([key, v]) =>
+    v
+      ? [
+          {
+            id: v.id ?? key,
+            name: v.name ?? v.id ?? key,
+            ratio: Math.max(0, v.testRatio ?? 0),
+            data: (v.data ?? {}) as Partial<BuilderOfferFlowData>,
+          },
+        ]
+      : [],
+  );
   const variationTotal = variations.reduce((sum, v) => sum + v.ratio, 0);
   const controlRatio = Math.max(0, entry.testRatio ?? 1 - variationTotal);
   const total = controlRatio + variationTotal;
