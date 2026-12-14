@@ -1,5 +1,11 @@
 # @goldenhippo/builder-cart-schemas
 
+## 0.29.1
+
+### Patch Changes
+
+- [#121](https://github.com/GoldenHippoMedia/golden-hippo-builder/pull/121) [`b0bfddc`](https://github.com/GoldenHippoMedia/golden-hippo-builder/commit/b0bfddc3e2e24f72af5e6aa7528dacf5116006b6) - Fix the split test utils rejecting a fetched `BuilderOfferFlowContent`: `SplitTestEntry.variations` now accepts Builder's own variations type (values may be `undefined`), so strictly typed callers such as the commerce service compile without casts. Variations whose value is `undefined` are ignored. — [@dkidwell999](https://github.com/dkidwell999)
+
 ## 0.29.0
 
 ### Minor Changes
