@@ -1,0 +1,117 @@
+import type { BuilderOfferFlowData } from '../data/offer-flow.model';
+
+/**
+ * Fields a split test variation is allowed to change. Everything else (conditions, priority, active, isDefault,
+ * audience flags, lookback) is shared and always read from the base entry, so targeting can never diverge.
+ */
+export const SPLIT_TEST_VARIANT_FIELDS = ['steps', 'stepTarget'] as const;
+
+/** Minimal structural shape of a Builder entry with native A/B variations. */
+export type SplitTestEntry = {
+  id?: string;
+  testRatio?: number;
+  data?: BuilderOfferFlowData;
+  variations?: Record<string, { id?: string; name?: string; testRatio?: number; data?: Partial<BuilderOfferFlowData> }>;
+};
+
+export type SplitTestVariant = {
+  /** The entry id for the control, the Builder variation id otherwise. */
+  id: string;
+  name: string;
+  isControl: boolean;
+  /** Share of traffic, 0-1, normalized so all variants sum to 1. */
+  weight: number;
+  data: Partial<BuilderOfferFlowData>;
+};
+
+export type SplitTestAssignment = {
+  testId: string;
+  variantId: string;
+  variantName: string;
+  isControl: boolean;
+  weight: number;
+};
+
+const CONTROL_NAME = 'Control';
+
+/** All variants of an entry (control first) with weights normalized to sum to 1. Control gets the leftover ratio. */
+export const getSplitTestVariants = (entry: SplitTestEntry): SplitTestVariant[] => {
+  const entryId = entry.id ?? '';
+  const variations = Object.entries(entry.variations ?? {}).map(([key, v]) => ({
+    id: v.id ?? key,
+    name: v.name ?? v.id ?? key,
+    ratio: Math.max(0, v.testRatio ?? 0),
+    data: v.data ?? {},
+  }));
+  const variationTotal = variations.reduce((sum, v) => sum + v.ratio, 0);
+  const controlRatio = Math.max(0, entry.testRatio ?? 1 - variationTotal);
+  const total = controlRatio + variationTotal;
+
+  const all = [
+    { id: entryId, name: CONTROL_NAME, ratio: controlRatio, data: entry.data ?? {}, isControl: true },
+    ...variations.map((v) => ({ ...v, isControl: false })),
+  ];
+  return all.map(({ ratio, ...v }) => ({ ...v, weight: total > 0 ? ratio / total : 1 / all.length }));
+};
+
+/** Is this entry an actively served split test? Variations of draft/paused/ended tests are never served. */
+export const isSplitTestRunning = (entry: SplitTestEntry): boolean =>
+  entry.data?.splitTest?.status === 'running' && Object.keys(entry.variations ?? {}).length > 0;
+
+/** FNV-1a hash of a string mapped to [0, 1). Stable across runtimes, so the plugin and the API agree. */
+export const hashToUnitInterval = (input: string): number => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash / 0x100000000;
+};
+
+/**
+ * Deterministically assigns an order to a variant: the same order always gets the same variant for a given test.
+ * Returns null when the entry is not a running split test.
+ */
+export const pickSplitTestVariant = (entry: SplitTestEntry, orderId: string): SplitTestAssignment | null => {
+  if (!isSplitTestRunning(entry)) return null;
+  const variants = getSplitTestVariants(entry);
+  const point = hashToUnitInterval(`${orderId}:${entry.id ?? ''}`);
+
+  let cumulative = 0;
+  let chosen = variants[variants.length - 1];
+  for (const variant of variants) {
+    cumulative += variant.weight;
+    if (point < cumulative) {
+      chosen = variant;
+      break;
+    }
+  }
+  return {
+    testId: entry.id ?? '',
+    variantId: chosen.id,
+    variantName: chosen.name,
+    isControl: chosen.isControl,
+    weight: chosen.weight,
+  };
+};
+
+/**
+ * Applies the assigned variant to the entry: base data, with only the variant-controlled fields overridden.
+ * Returns the entry unchanged (and a null assignment) when it isn't a running split test.
+ */
+export const applySplitTestVariant = <T extends SplitTestEntry>(
+  entry: T,
+  orderId: string,
+): { entry: T; assignment: SplitTestAssignment | null } => {
+  const assignment = pickSplitTestVariant(entry, orderId);
+  if (!assignment || assignment.isControl) return { entry, assignment };
+
+  const variant = getSplitTestVariants(entry).find((v) => v.id === assignment.variantId);
+  const overrides: Partial<BuilderOfferFlowData> = {};
+  for (const field of SPLIT_TEST_VARIANT_FIELDS) {
+    if (variant?.data[field] !== undefined) {
+      (overrides as Record<string, unknown>)[field] = variant.data[field];
+    }
+  }
+  return { entry: { ...entry, data: { ...entry.data, ...overrides } as BuilderOfferFlowData }, assignment };
+};

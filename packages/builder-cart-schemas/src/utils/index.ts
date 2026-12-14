@@ -14,3 +14,14 @@ export {
   type OfferAudienceContext,
   type ResolvedOfferStep,
 } from './apply-offer-flow-rules';
+export {
+  SPLIT_TEST_VARIANT_FIELDS,
+  getSplitTestVariants,
+  isSplitTestRunning,
+  hashToUnitInterval,
+  pickSplitTestVariant,
+  applySplitTestVariant,
+  type SplitTestEntry,
+  type SplitTestVariant,
+  type SplitTestAssignment,
+} from './split-test';

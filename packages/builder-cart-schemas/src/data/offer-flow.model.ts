@@ -28,6 +28,8 @@ export enum PreviousPurchaseLookback {
   Ever = 'Ever',
 }
 
+export type OfferFlowSplitTestStatus = 'draft' | 'running' | 'paused' | 'ended';
+
 export const createOfferFlowModel = (offerTemplateModelId: string, productModelId: string): ModelShape => {
   return {
     name: 'offer-flow',
@@ -242,37 +244,68 @@ export const createOfferFlowModel = (offerTemplateModelId: string, productModelI
         showIf: "return options.get('excludePreviouslyPurchased') === true",
         helperText: 'How far back to look for a previous purchase. "Ever" excludes any past purchase.',
       },
+      {
+        // Managed by the Offer Config panel — not meant to be edited in the Builder UI. Variations are only served
+        // when status is 'running'; shared fields (conditions, priority, ...) are always read from the base entry.
+        name: 'splitTest',
+        friendlyName: 'Split Test',
+        type: 'object',
+        hidden: true,
+        defaultCollapsed: true,
+        helperText: 'Split test state, managed by the Offer Config panel.',
+        subFields: [
+          { name: 'name', friendlyName: 'Name', type: 'text', defaultCollapsed: false },
+          {
+            name: 'status',
+            friendlyName: 'Status',
+            type: 'select',
+            enum: ['draft', 'running', 'paused', 'ended'],
+            defaultValue: 'draft',
+            defaultCollapsed: false,
+          },
+          { name: 'startedAt', friendlyName: 'Started At', type: 'text', defaultCollapsed: false },
+        ],
+      },
     ],
   };
 };
 
+export type OfferFlowSplitTest = {
+  name?: string;
+  status: OfferFlowSplitTestStatus;
+  startedAt?: string;
+};
+
+export type BuilderOfferFlowData = BuilderResponseBaseData & {
+  name: string;
+  active?: boolean;
+  isDefault?: boolean;
+  priority?: number;
+  stepTarget?: number;
+  steps?: {
+    template?: BuilderContentReference<BuilderOfferTemplateContent['data']>;
+    offers?: {
+      offer?: string;
+    }[];
+    stepCountOnAccept?: number;
+    stepCountOnDecline?: number;
+    minResponses?: number;
+  }[];
+  conditions?: {
+    conditionType?: OfferFlowConditionType;
+    products?: {
+      product: BuilderContentReference<BuilderProductContent['data']>;
+      representsQuantity?: number;
+      orderType?: OfferFlowOrderType;
+    }[];
+  }[];
+  excludeSubscribedProducts?: boolean;
+  excludePreviouslyPurchased?: boolean;
+  previousPurchaseLookback?: PreviousPurchaseLookback;
+  splitTest?: OfferFlowSplitTest;
+};
+
 export type BuilderOfferFlowContent = BuilderContent &
   Partial<{
-    data: BuilderResponseBaseData & {
-      name: string;
-      active?: boolean;
-      isDefault?: boolean;
-      priority?: number;
-      stepTarget?: number;
-      steps?: {
-        template?: BuilderContentReference<BuilderOfferTemplateContent['data']>;
-        offers?: {
-          offer?: string;
-        }[];
-        stepCountOnAccept?: number;
-        stepCountOnDecline?: number;
-        minResponses?: number;
-      }[];
-      conditions?: {
-        conditionType?: OfferFlowConditionType;
-        products?: {
-          product: BuilderContentReference<BuilderProductContent['data']>;
-          representsQuantity?: number;
-          orderType?: OfferFlowOrderType;
-        }[];
-      }[];
-      excludeSubscribedProducts?: boolean;
-      excludePreviouslyPurchased?: boolean;
-      previousPurchaseLookback?: PreviousPurchaseLookback;
-    };
+    data: BuilderOfferFlowData;
   }>;
