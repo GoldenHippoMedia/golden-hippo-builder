@@ -1,5 +1,6 @@
 import { BuilderOfferFlowContent } from '@goldenhippo/builder-cart-schemas';
 import type BuilderApi from '@services/builder-api';
+import { applyPatchLocally, syncVariationsShared } from './split-test-writes';
 
 /** Flows flagged as the brand default (regardless of whether they're active). */
 export const flaggedDefaults = (flows: BuilderOfferFlowContent[]): BuilderOfferFlowContent[] =>
@@ -39,6 +40,13 @@ export const clearDefaultFlag = async (
 ): Promise<BuilderOfferFlowContent> => {
   if (!flow.id) return flow;
   const data = { ...(flow.data ?? {}), isDefault: false };
+  // Keep any split test variation copies in step so they don't keep showing the old default flag.
+  const variations = syncVariationsShared(flow, data);
+  if (variations) {
+    const patch = { data, variations };
+    await api.patchOfferFlow(flow.id, patch);
+    return applyPatchLocally(flow, patch);
+  }
   await api.saveOfferFlow(flow.id, data);
   return { ...flow, data } as BuilderOfferFlowContent;
 };

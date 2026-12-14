@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@goldenhippo/builder-ui';
 import { BuilderOfferFlowContent, type OfferFlowSplitTestStatus } from '@goldenhippo/builder-cart-schemas';
 import { type CommerceOffer } from '@services/commerce-api';
@@ -18,6 +18,7 @@ interface SplitTestGroupProps {
   onSaveWeights: (flow: BuilderOfferFlowContent, percents: Record<string, number>) => void;
   onAddVariant: (flow: BuilderOfferFlowContent) => void;
   onRemoveVariant: (flow: BuilderOfferFlowContent, variantId: string) => void;
+  onRenameVariant: (flow: BuilderOfferFlowContent, variantId: string, name: string) => void;
   onSetStatus: (flow: BuilderOfferFlowContent, status: OfferFlowSplitTestStatus) => void;
   onEnd: (flow: BuilderOfferFlowContent, winnerId: string) => void;
 }
@@ -47,6 +48,7 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
   onSaveWeights,
   onAddVariant,
   onRemoveVariant,
+  onRenameVariant,
   onSetStatus,
   onEnd,
 }) => {
@@ -62,6 +64,9 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
   );
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [ending, setEnding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
+  const renameDone = useRef(false);
   const [winner, setWinner] = useState<string>('');
 
   // Re-sync local weights whenever the saved ratios change (after a save, add/remove, or refresh).
@@ -94,6 +99,19 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
   const startHint = !servable
     ? `Control cannot be reached (${notServedReason}), so the test would get no traffic`
     : 'Add a variant and save weights that total 100%';
+
+  const startRename = (id: string, current: string) => {
+    renameDone.current = false;
+    setDraftName(current);
+    setEditingId(id);
+  };
+  const finishRename = (id: string, current: string, save: boolean) => {
+    if (renameDone.current) return;
+    renameDone.current = true;
+    setEditingId(null);
+    const next = draftName.trim();
+    if (save && next && next !== current) onRenameVariant(flow, id, next);
+  };
 
   return (
     <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--bg-glass)]">
@@ -278,7 +296,33 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                    {r.name}
+                    {editingId === r.id ? (
+                      <input
+                        autoFocus
+                        value={draftName}
+                        maxLength={60}
+                        aria-label="Variant name"
+                        onChange={(e) => setDraftName(e.target.value)}
+                        onBlur={() => finishRename(r.id, r.name, true)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') finishRename(r.id, r.name, true);
+                          if (e.key === 'Escape') finishRename(r.id, r.name, false);
+                        }}
+                        className="w-48 rounded-md border border-[var(--accent)] bg-[var(--input-bg)] px-1.5 py-0.5 text-[13px] font-semibold text-[var(--text-primary)] outline-none"
+                      />
+                    ) : !r.isControl && !locked ? (
+                      <button
+                        type="button"
+                        title="Rename variant"
+                        disabled={busy}
+                        onClick={() => startRename(r.id, r.name)}
+                        className="cursor-text rounded px-0.5 text-left decoration-dotted underline-offset-2 hover:underline"
+                      >
+                        {r.name}
+                      </button>
+                    ) : (
+                      r.name
+                    )}
                     {r.isControl && (
                       <span className="ml-1.5 text-[10px] font-normal text-[var(--text-muted)]">original</span>
                     )}
@@ -325,16 +369,20 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
                 >
                   {locked ? 'View' : 'Edit'} ›
                 </button>
-                {!locked && !r.isControl && (
-                  <button
-                    className="cursor-pointer text-[11px] text-[var(--text-muted)] hover:text-[var(--error)]"
-                    disabled={busy}
-                    title="Remove this variant"
-                    onClick={() => onRemoveVariant(flow, r.id)}
-                  >
-                    Remove
-                  </button>
-                )}
+                {/* Same-width slot on every row so the weights line up; Control has nothing to remove. */}
+                {!locked &&
+                  (r.isControl ? (
+                    <span className="w-14 shrink-0" aria-hidden />
+                  ) : (
+                    <button
+                      className="w-14 shrink-0 cursor-pointer text-left text-[11px] text-[var(--text-muted)] hover:text-[var(--error)]"
+                      disabled={busy}
+                      title="Remove this variant"
+                      onClick={() => onRemoveVariant(flow, r.id)}
+                    >
+                      Remove
+                    </button>
+                  ))}
               </div>
               {isOpen && (
                 <div className="border-t border-[var(--border-glass)] px-3 pb-2">

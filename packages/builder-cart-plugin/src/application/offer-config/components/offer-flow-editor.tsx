@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { useLocalStore, useObserver } from 'mobx-react';
 import { BuilderOfferFlowContent } from '@goldenhippo/builder-cart-schemas';
-import { applyPatchLocally, buildVariationData } from '../split-test-writes';
+import { applyPatchLocally, buildVariationData, syncVariationsShared } from '../split-test-writes';
 import { clearDefaultFlag, flaggedDefaults } from '../default-flow';
 import { ExtendedApplicationContext } from '../../../interfaces/application-context.interface';
 import BuilderApi from '@services/builder-api';
@@ -39,9 +39,24 @@ const OfferFlowEditor: React.FC<OfferFlowEditorProps> = ({ context, flow, varian
 
   const store = useLocalStore(() => ({
     // A variant edits its own copy; shared fields shown alongside come from the base flow and stay locked.
+    // Only steps and step target are the variant's own. Everything else is read from the base flow, so stale copies
+    // of shared fields left on the variation (e.g. an old default flag) never show up here.
     data: JSON.parse(
-      JSON.stringify(isVariant ? { ...(flow.data ?? {}), ...(variation?.data ?? {}) } : (flow.data ?? {})),
+      JSON.stringify(
+        isVariant
+          ? {
+              ...(flow.data ?? {}),
+              steps: variation?.data?.steps ?? flow.data?.steps ?? [],
+              // undefined = inherits the control's step target, null = explicitly cleared.
+              stepTarget:
+                variation?.data?.stepTarget === undefined
+                  ? flow.data?.stepTarget
+                  : (variation?.data?.stepTarget ?? undefined),
+            }
+          : (flow.data ?? {}),
+      ),
     ) as Record<string, any>,
+    variantName: variation?.name ?? '',
     dirty: false,
     saving: false,
     canWrite: true,
@@ -80,11 +95,21 @@ const OfferFlowEditor: React.FC<OfferFlowEditorProps> = ({ context, flow, varian
           steps: clean.steps ?? [],
           stepTarget: clean.stepTarget ?? null,
         });
+        const name = store.variantName.trim();
+        if (name && patch.variations?.[variantId]) patch.variations[variantId].name = name;
         await api.patchOfferFlow(flow.id, patch);
         offerFlowStore.upsert(applyPatchLocally(flow, patch));
       } else {
-        await api.saveOfferFlow(flow.id, clean);
-        offerFlowStore.upsert({ ...flow, data: clean } as BuilderOfferFlowContent);
+        // Variation copies of the shared fields are refreshed alongside, so they never show stale targeting.
+        const variations = syncVariationsShared(flow, clean);
+        if (variations) {
+          const patch = { data: clean, variations };
+          await api.patchOfferFlow(flow.id, patch);
+          offerFlowStore.upsert(applyPatchLocally(flow, patch));
+        } else {
+          await api.saveOfferFlow(flow.id, clean);
+          offerFlowStore.upsert({ ...flow, data: clean } as BuilderOfferFlowContent);
+        }
         // Promoting this flow to default demotes the current one(s), so there is only ever one default.
         if (clean.isDefault === true) {
           const others = flaggedDefaults(offerFlowStore.items).filter((f) => f.id !== flow.id);
@@ -141,12 +166,31 @@ const OfferFlowEditor: React.FC<OfferFlowEditorProps> = ({ context, flow, varian
           </svg>
           All flows
         </button>
-        {flow.data?.splitTest && (
+        {(flow.data?.splitTest || Object.keys((flow as any).variations ?? {}).length > 0) && (
           <div className="mb-3 text-xs text-[var(--text-secondary)]">
-            Split test · {flow.data.splitTest.name || flow.data.name} ›{' '}
+            Split test · {flow.data?.splitTest?.name || flow.data?.name} ›{' '}
             <span className="font-semibold text-[var(--text-primary)]">
-              {isVariant ? (variation?.name ?? 'Variant') : 'Control'}
+              {isVariant ? store.variantName || variation?.name || 'Variant' : 'Control'}
             </span>
+          </div>
+        )}
+        {isVariant && (
+          <div className="mb-4 flex items-center gap-3">
+            <label className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+              Variant name
+            </label>
+            <input
+              type="text"
+              maxLength={60}
+              value={store.variantName}
+              disabled={!editable}
+              placeholder="Variant name"
+              onChange={(e) => {
+                store.variantName = e.target.value;
+                store.dirty = true;
+              }}
+              className="w-64 rounded-lg border border-[var(--border-glass)] bg-[var(--input-bg)] px-3 py-1.5 text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+            />
           </div>
         )}
 

@@ -176,3 +176,30 @@ export const applyPatchLocally = (flow: BuilderOfferFlowContent, patch: SplitTes
     ...(patch.variations !== undefined ? { variations: patch.variations } : {}),
     ...(patch.data !== undefined ? { data: patch.data } : {}),
   }) as BuilderOfferFlowContent;
+
+/**
+ * Variations carry a full copy of the flow's data, but only `steps` and `stepTarget` are theirs — everything else is
+ * shared and served from the base. This refreshes the shared fields of each variation copy from `baseData` so the
+ * copies (visible in Builder's own UI) never show stale targeting or default flags. Returns null when there are none.
+ */
+export const syncVariationsShared = (
+  flow: BuilderOfferFlowContent,
+  baseData: Record<string, any>,
+): Record<string, Variation> | null => {
+  const variations = clone(variationsOf(flow));
+  const ids = Object.keys(variations);
+  if (ids.length === 0) return null;
+  const shared = clone(baseData);
+  delete shared.splitTest;
+  delete shared.steps;
+  delete shared.stepTarget;
+  for (const id of ids) {
+    const own = variations[id].data ?? {};
+    variations[id].data = {
+      ...clone(shared),
+      ...(own.steps !== undefined ? { steps: own.steps } : {}),
+      ...(own.stepTarget !== undefined ? { stepTarget: own.stepTarget } : {}),
+    };
+  }
+  return variations;
+};

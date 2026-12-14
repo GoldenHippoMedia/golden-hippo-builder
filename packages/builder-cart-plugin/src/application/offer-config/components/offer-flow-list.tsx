@@ -11,6 +11,7 @@ import { type CommerceOffer } from '@services/commerce-api';
 import FlowStepStrip, { type FlowStep } from './flow-step-strip';
 import SplitTestGroup from './split-test-group';
 import { productRefId, templateRefId } from '../refs';
+import { isSplitTestFlow } from '../flow-filters';
 
 interface OfferFlowListProps {
   flows: BuilderOfferFlowContent[];
@@ -27,13 +28,10 @@ interface OfferFlowListProps {
   onSaveWeights: (flow: BuilderOfferFlowContent, percents: Record<string, number>) => void;
   onAddVariant: (flow: BuilderOfferFlowContent) => void;
   onRemoveVariant: (flow: BuilderOfferFlowContent, variantId: string) => void;
+  onRenameVariant: (flow: BuilderOfferFlowContent, variantId: string, name: string) => void;
   onSetStatus: (flow: BuilderOfferFlowContent, status: OfferFlowSplitTestStatus) => void;
   onEnd: (flow: BuilderOfferFlowContent, winnerId: string) => void;
 }
-
-/** A flow is a split test once it carries our marker or any Builder variations (e.g. created in Builder's UI). */
-export const isSplitTestFlow = (flow: BuilderOfferFlowContent): boolean =>
-  Boolean(flow.data?.splitTest) || Object.keys((flow as any).variations ?? {}).length > 0;
 
 type Step = FlowStep;
 
@@ -128,6 +126,7 @@ const OfferFlowList: React.FC<OfferFlowListProps> = ({
   onSaveWeights,
   onAddVariant,
   onRemoveVariant,
+  onRenameVariant,
   onSetStatus,
   onEnd,
 }) => {
@@ -171,6 +170,7 @@ const OfferFlowList: React.FC<OfferFlowListProps> = ({
               onSaveWeights={onSaveWeights}
               onAddVariant={onAddVariant}
               onRemoveVariant={onRemoveVariant}
+              onRenameVariant={onRenameVariant}
               onSetStatus={onSetStatus}
               onEnd={onEnd}
             />

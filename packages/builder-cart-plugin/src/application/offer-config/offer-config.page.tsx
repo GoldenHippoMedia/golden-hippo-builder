@@ -15,12 +15,15 @@ import ProductPicker from './components/product-picker';
 import FlowSimulator from './components/flow-simulator';
 import { productRefId } from './refs';
 import DefaultFlowBanner from './components/default-flow-banner';
+import FlowFilterPills from './components/flow-filter-pills';
+import { countSplitTests, matchesFlowFilters, type FlowTypeFilter, type SplitStatusFilter } from './flow-filters';
 import { clearDefaultFlag, flaggedDefaults } from './default-flow';
 import {
   applyPatchLocally,
   buildAddVariant,
   buildEnd,
   buildRemoveVariant,
+  buildRename,
   buildStartDraft,
   buildStatus,
   buildWeights,
@@ -51,6 +54,8 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
   const [acting, setActing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [productFilter, setProductFilter] = useState<string>('');
+  const [typeFilter, setTypeFilter] = useState<FlowTypeFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<SplitStatusFilter>('any');
 
   useEffect(() => {
     void offerFlowStore.ensureLoaded(api);
@@ -120,6 +125,11 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
   );
   const handleRemoveVariant = useCallback(
     (flow: BuilderOfferFlowContent, variantId: string) => runSplitWrite(flow, buildRemoveVariant(flow, variantId)),
+    [runSplitWrite],
+  );
+  const handleRenameVariant = useCallback(
+    (flow: BuilderOfferFlowContent, variantId: string, name: string) =>
+      runSplitWrite(flow, buildRename(flow, variantId, name)),
     [runSplitWrite],
   );
   const handleSaveWeights = useCallback(
@@ -248,14 +258,24 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
   );
 
   const total = flows.length;
-  const filteredFlows = productFilter ? flows.filter((flow) => flowTargetsProduct(flow, productFilter)) : flows;
+  const splitCounts = countSplitTests(flows);
+  const filtersActive = Boolean(productFilter) || typeFilter !== 'all';
+  const filteredFlows = flows.filter(
+    (flow) =>
+      (!productFilter || flowTargetsProduct(flow, productFilter)) && matchesFlowFilters(flow, typeFilter, statusFilter),
+  );
+  const clearFilters = () => {
+    setProductFilter('');
+    setTypeFilter('all');
+    setStatusFilter('any');
+  };
 
   return (
     <div>
       <PageHeader
         title="Offer Config"
         subtitle={
-          productFilter ? `${filteredFlows.length} of ${total} flows` : `${total} flow${total === 1 ? '' : 's'}`
+          filtersActive ? `${filteredFlows.length} of ${total} flows` : `${total} flow${total === 1 ? '' : 's'}`
         }
         actions={actions}
       />
@@ -276,28 +296,38 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
         />
       )}
       {total > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <span className="shrink-0 text-xs font-medium text-[var(--text-secondary)]">Filter by product</span>
-          <div className="w-72">
-            <ProductPicker
-              products={productStore.items}
-              valueId={productFilter}
-              onSelect={setProductFilter}
-              loading={productStore.loading}
-              error={productStore.error}
-            />
+        <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="flex items-center gap-3">
+            <span className="shrink-0 text-xs font-medium text-[var(--text-secondary)]">Filter by product</span>
+            <div className="w-72">
+              <ProductPicker
+                products={productStore.items}
+                valueId={productFilter}
+                onSelect={setProductFilter}
+                loading={productStore.loading}
+                error={productStore.error}
+              />
+            </div>
           </div>
+          <FlowFilterPills
+            totalFlows={total}
+            counts={splitCounts}
+            type={typeFilter}
+            status={statusFilter}
+            onType={setTypeFilter}
+            onStatus={setStatusFilter}
+          />
         </div>
       )}
-      {productFilter && filteredFlows.length === 0 ? (
+      {filtersActive && filteredFlows.length === 0 ? (
         <div className="rounded-xl border border-[var(--border-glass)] bg-[var(--bg-glass)] px-4 py-10 text-center text-sm text-[var(--text-secondary)]">
-          No flows target this product.{' '}
+          No flows match these filters.{' '}
           <button
             type="button"
-            onClick={() => setProductFilter('')}
+            onClick={clearFilters}
             className="cursor-pointer font-semibold text-[var(--accent)] hover:underline"
           >
-            Clear filter
+            Clear filters
           </button>
         </div>
       ) : (
@@ -316,6 +346,7 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
           onSaveWeights={handleSaveWeights}
           onAddVariant={handleAddVariant}
           onRemoveVariant={handleRemoveVariant}
+          onRenameVariant={handleRenameVariant}
           onSetStatus={handleSetStatus}
           onEnd={handleEnd}
         />

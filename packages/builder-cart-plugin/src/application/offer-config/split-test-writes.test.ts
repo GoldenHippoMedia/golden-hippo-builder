@@ -10,6 +10,7 @@ import {
   evenPercents,
   percentsToRatios,
   rebalance,
+  syncVariationsShared,
 } from './split-test-writes';
 
 const flow = (extra: Record<string, unknown> = {}) =>
@@ -127,5 +128,29 @@ describe('buildEnd', () => {
     expect(patch.data?.steps?.[0].offers[0].offer).toBe('b');
     expect(patch.data?.stepTarget).toBe(3);
     expect(patch.data?.name).toBe('Base');
+  });
+});
+
+describe('syncVariationsShared', () => {
+  it('refreshes shared fields on each variation but keeps its own steps and step target', () => {
+    const f = flow({
+      data: { name: 'Base', isDefault: false, priority: 3, splitTest: { status: 'draft' }, steps: [{ x: 'base' }] },
+      variations: {
+        v1: { id: 'v1', name: 'B', data: { name: 'Old', isDefault: true, steps: [{ x: 'own' }], stepTarget: 2 } },
+      },
+    });
+    const synced = syncVariationsShared(f, { name: 'Base', isDefault: false, priority: 3, steps: [{ x: 'new-base' }] });
+    expect(synced?.v1.data).toEqual({
+      name: 'Base',
+      isDefault: false,
+      priority: 3,
+      steps: [{ x: 'own' }],
+      stepTarget: 2,
+    });
+    expect(synced?.v1.name).toBe('B');
+  });
+
+  it('returns null when there are no variations', () => {
+    expect(syncVariationsShared(flow(), { name: 'Base' })).toBeNull();
   });
 });
