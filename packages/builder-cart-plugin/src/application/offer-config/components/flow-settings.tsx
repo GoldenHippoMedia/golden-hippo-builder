@@ -5,6 +5,10 @@ interface FlowSettingsBarProps {
   data: Record<string, any>;
   set: (key: string, value: unknown) => void;
   disabled: boolean;
+  /** Split test variant mode: name/active/default/priority are shared with the control, only step target is editable. */
+  sharedLocked?: boolean;
+  /** Why the Default switch can't be turned off (this flow is the brand's only default), if so. */
+  defaultLockedReason?: string;
 }
 
 const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }> = ({
@@ -38,53 +42,65 @@ const numberInputClass =
 const labelClass = 'text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]';
 
 // The slim settings bar — its children lay out directly in the editor's flex row.
-const FlowSettingsBar: React.FC<FlowSettingsBarProps> = observer(({ data, set, disabled }) => (
-  <>
-    <input
-      type="text"
-      className="min-w-[220px] border-0 border-b border-dashed border-transparent bg-transparent px-0.5 py-1 text-[19px] font-bold tracking-tight text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus:border-[var(--accent)] disabled:opacity-60"
-      placeholder="Flow name"
-      value={data.name ?? ''}
-      disabled={disabled}
-      onChange={(e) => set('name', e.target.value)}
-    />
-    <div className="flex items-center gap-2">
-      <Switch label="Active" checked={data.active !== false} onChange={(v) => set('active', v)} disabled={disabled} />
-      <span className="text-xs text-[var(--text-secondary)]">Active</span>
-    </div>
-    <div className="flex items-center gap-2">
-      <Switch
-        label="Default flow"
-        checked={!!data.isDefault}
-        onChange={(v) => set('isDefault', v)}
-        disabled={disabled}
-      />
-      <span className="text-xs text-[var(--text-secondary)]">Default flow</span>
-    </div>
-    <div className="flex flex-col gap-1">
-      <label className={labelClass}>Priority</label>
-      <input
-        type="number"
-        className={numberInputClass}
-        value={data.priority ?? 0}
-        disabled={disabled}
-        onChange={(e) => set('priority', e.target.value === '' ? 0 : Number(e.target.value))}
-      />
-    </div>
-    <div className="flex flex-col gap-1">
-      <label className={labelClass}>Step target</label>
-      <input
-        type="number"
-        min={1}
-        placeholder="All"
-        className={numberInputClass}
-        value={data.stepTarget ?? ''}
-        disabled={disabled}
-        onChange={(e) => set('stepTarget', e.target.value === '' ? undefined : Number(e.target.value))}
-      />
-    </div>
-  </>
-));
+const FlowSettingsBar: React.FC<FlowSettingsBarProps> = observer(
+  ({ data, set, disabled, sharedLocked, defaultLockedReason }) => {
+    const sharedDisabled = disabled || !!sharedLocked;
+    return (
+      <>
+        <input
+          type="text"
+          className="min-w-[220px] border-0 border-b border-dashed border-transparent bg-transparent px-0.5 py-1 text-[19px] font-bold tracking-tight text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus:border-[var(--accent)] disabled:opacity-60"
+          placeholder="Flow name"
+          value={data.name ?? ''}
+          disabled={sharedDisabled}
+          onChange={(e) => set('name', e.target.value)}
+        />
+        <div className="flex items-center gap-2">
+          <Switch
+            label="Active"
+            checked={data.active !== false}
+            onChange={(v) => set('active', v)}
+            disabled={sharedDisabled}
+          />
+          <span className="text-xs text-[var(--text-secondary)]">Active</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Switch
+            label="Default flow"
+            checked={!!data.isDefault}
+            onChange={(v) => set('isDefault', v)}
+            disabled={sharedDisabled || !!defaultLockedReason}
+          />
+          <span className="text-xs text-[var(--text-secondary)]" title={defaultLockedReason}>
+            Default flow
+          </span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className={labelClass}>Priority</label>
+          <input
+            type="number"
+            className={numberInputClass}
+            value={data.priority ?? 0}
+            disabled={sharedDisabled}
+            onChange={(e) => set('priority', e.target.value === '' ? 0 : Number(e.target.value))}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className={labelClass}>Step target</label>
+          <input
+            type="number"
+            min={1}
+            placeholder="All"
+            className={numberInputClass}
+            value={data.stepTarget ?? ''}
+            disabled={disabled}
+            onChange={(e) => set('stepTarget', e.target.value === '' ? undefined : Number(e.target.value))}
+          />
+        </div>
+      </>
+    );
+  },
+);
 
 FlowSettingsBar.displayName = 'FlowSettingsBar';
 

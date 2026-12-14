@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react';
 import { LoadingSection, PageHeader, Section } from '@goldenhippo/builder-ui';
-import { BuilderOfferFlowContent } from '@goldenhippo/builder-cart-schemas';
+import { BuilderOfferFlowContent, type OfferFlowSplitTestStatus } from '@goldenhippo/builder-cart-schemas';
+import { resolveCurrentUserTabLevel } from '@services/tab-access';
 import { ExtendedApplicationContext } from '../../interfaces/application-context.interface';
 import BuilderApi from '../../services/builder-api';
 import { offerFlowStore } from './offer-flow.store';
@@ -13,6 +14,19 @@ import OfferFlowEditor from './components/offer-flow-editor';
 import ProductPicker from './components/product-picker';
 import FlowSimulator from './components/flow-simulator';
 import { productRefId } from './refs';
+import DefaultFlowBanner from './components/default-flow-banner';
+import { clearDefaultFlag, flaggedDefaults } from './default-flow';
+import {
+  applyPatchLocally,
+  buildAddVariant,
+  buildEnd,
+  buildRemoveVariant,
+  buildStartDraft,
+  buildStatus,
+  buildWeights,
+  variantRows,
+  type SplitTestPatch,
+} from './split-test-writes';
 
 interface OfferConfigPageProps {
   context: ExtendedApplicationContext;
@@ -31,6 +45,10 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
 
   // View state stays local; the flow data lives in the shared store so it survives tab switches.
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
+  // Set when editing a split test variation rather than the flow itself (null = the control).
+  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+  const [canWrite, setCanWrite] = useState(false);
+  const [acting, setActing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [productFilter, setProductFilter] = useState<string>('');
 
@@ -41,7 +59,82 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
     void productStore.ensureLoaded(api);
     void offerTemplateStore.ensureLoaded(api);
     void offerStore.ensureLoaded(context);
+    void resolveCurrentUserTabLevel(context, 'gh/offer-config').then((level) => setCanWrite(level === 'write'));
   }, [api, context]);
+
+  const openFlow = useCallback((id: string | null) => {
+    setActiveVariantId(null);
+    setActiveFlowId(id);
+  }, []);
+
+  const openVariant = useCallback((id: string, variantId: string | null) => {
+    setActiveVariantId(variantId);
+    setActiveFlowId(id);
+  }, []);
+
+  // Runs one split test write: PATCH Builder, then mirror it into the cached flow so the list updates in place.
+  const runSplitWrite = useCallback(
+    async (flow: BuilderOfferFlowContent, patch: SplitTestPatch) => {
+      if (!flow.id) return;
+      setActing(true);
+      offerFlowStore.setError(null);
+      try {
+        await api.patchOfferFlow(flow.id, patch);
+        offerFlowStore.upsert(applyPatchLocally(flow, patch));
+      } catch (e) {
+        offerFlowStore.setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setActing(false);
+      }
+    },
+    [api],
+  );
+
+  // Repair: keep one flow as the default and clear the flag from every other flagged flow.
+  const handleKeepDefault = useCallback(
+    async (keepId: string) => {
+      setActing(true);
+      offerFlowStore.setError(null);
+      try {
+        for (const other of flaggedDefaults(offerFlowStore.items).filter((f) => f.id !== keepId)) {
+          offerFlowStore.upsert(await clearDefaultFlag(api, other));
+        }
+      } catch (e) {
+        offerFlowStore.setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setActing(false);
+      }
+    },
+    [api],
+  );
+
+  const handleDraftSplitTest = useCallback(
+    (flow: BuilderOfferFlowContent) =>
+      runSplitWrite(flow, buildStartDraft(flow, `${flow.data?.name ?? 'Flow'} split test`)),
+    [runSplitWrite],
+  );
+  const handleAddVariant = useCallback(
+    (flow: BuilderOfferFlowContent) =>
+      runSplitWrite(flow, buildAddVariant(flow, `Variant ${String.fromCharCode(65 + variantRows(flow).length)}`)),
+    [runSplitWrite],
+  );
+  const handleRemoveVariant = useCallback(
+    (flow: BuilderOfferFlowContent, variantId: string) => runSplitWrite(flow, buildRemoveVariant(flow, variantId)),
+    [runSplitWrite],
+  );
+  const handleSaveWeights = useCallback(
+    (flow: BuilderOfferFlowContent, percents: Record<string, number>) =>
+      runSplitWrite(flow, buildWeights(flow, percents)),
+    [runSplitWrite],
+  );
+  const handleSetStatus = useCallback(
+    (flow: BuilderOfferFlowContent, status: OfferFlowSplitTestStatus) => runSplitWrite(flow, buildStatus(flow, status)),
+    [runSplitWrite],
+  );
+  const handleEnd = useCallback(
+    (flow: BuilderOfferFlowContent, winnerId: string) => runSplitWrite(flow, buildEnd(flow, winnerId)),
+    [runSplitWrite],
+  );
 
   const createFlow = useCallback(
     async (name: string, conditions: NonNullable<BuilderOfferFlowContent['data']>['conditions'] = []) => {
@@ -50,14 +143,14 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
       try {
         const created = await api.createOfferFlow(name, conditions);
         offerFlowStore.prepend(created as BuilderOfferFlowContent);
-        if (created.id) setActiveFlowId(created.id);
+        if (created.id) openFlow(created.id);
       } catch (e) {
         offerFlowStore.setError(e instanceof Error ? e.message : String(e));
       } finally {
         setCreating(false);
       }
     },
-    [api],
+    [api, openFlow],
   );
   const handleCreate = useCallback(() => createFlow('New Offer Flow'), [createFlow]);
 
@@ -72,14 +165,14 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
         for (let n = 2; taken.has(name); n += 1) name = `${base} (copy ${n})`;
         const created = await api.duplicateOfferFlow(flow, name);
         offerFlowStore.prepend(created as BuilderOfferFlowContent);
-        if (created.id) setActiveFlowId(created.id);
+        if (created.id) openFlow(created.id);
       } catch (e) {
         offerFlowStore.setError(e instanceof Error ? e.message : String(e));
       } finally {
         setCreating(false);
       }
     },
-    [api],
+    [api, openFlow],
   );
 
   const { items: flows, loading, refreshing, error } = offerFlowStore;
@@ -107,7 +200,13 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
   const activeFlow = offerFlowStore.getById(activeFlowId);
   if (activeFlow) {
     return (
-      <OfferFlowEditor key={activeFlow.id} context={context} flow={activeFlow} onBack={() => setActiveFlowId(null)} />
+      <OfferFlowEditor
+        key={`${activeFlow.id}:${activeVariantId ?? 'control'}`}
+        context={context}
+        flow={activeFlow}
+        variantId={activeVariantId}
+        onBack={() => openFlow(null)}
+      />
     );
   }
 
@@ -165,13 +264,14 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
           {error}
         </div>
       )}
+      <DefaultFlowBanner flows={flows} canWrite={canWrite} busy={acting} onKeep={handleKeepDefault} onOpen={openFlow} />
       {total > 0 && (
         <FlowSimulator
           flows={flows}
           products={productStore.items}
           productsLoading={productStore.loading}
           productsError={productStore.error}
-          onOpenFlow={setActiveFlowId}
+          onOpenFlow={openFlow}
           onCreateFromCart={createFlow}
         />
       )}
@@ -206,9 +306,18 @@ const OfferConfigPage: React.FC<OfferConfigPageProps> = observer(({ context }) =
           products={productStore.items}
           templates={offerTemplateStore.items}
           offers={offerStore.offers}
-          onSelect={setActiveFlowId}
+          onSelect={openFlow}
           onCreate={handleCreate}
           onDuplicate={handleDuplicate}
+          canWrite={canWrite}
+          busy={acting}
+          onDraftSplitTest={handleDraftSplitTest}
+          onEditVariant={openVariant}
+          onSaveWeights={handleSaveWeights}
+          onAddVariant={handleAddVariant}
+          onRemoveVariant={handleRemoveVariant}
+          onSetStatus={handleSetStatus}
+          onEnd={handleEnd}
         />
       )}
     </div>

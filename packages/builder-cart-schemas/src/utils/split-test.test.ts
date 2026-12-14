@@ -124,4 +124,14 @@ describe('applySplitTestVariant', () => {
     expect(result.entry.data?.priority).toBe(5);
     expect(result.entry.data?.name).toBe('Base');
   });
+
+  it('lets a variant explicitly clear a field with null', () => {
+    const e = entry('running', {
+      testRatio: 0,
+      variations: { v1: { id: 'v1', name: 'B', testRatio: 1, data: { stepTarget: null as unknown as undefined } } },
+    });
+    const result = applySplitTestVariant(e, 'any-order');
+    expect(result.assignment?.variantId).toBe('v1');
+    expect(result.entry.data?.stepTarget).toBeUndefined();
+  });
 });

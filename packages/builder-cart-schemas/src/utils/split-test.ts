@@ -109,8 +109,10 @@ export const applySplitTestVariant = <T extends SplitTestEntry>(
   const variant = getSplitTestVariants(entry).find((v) => v.id === assignment.variantId);
   const overrides: Partial<BuilderOfferFlowData> = {};
   for (const field of SPLIT_TEST_VARIANT_FIELDS) {
-    if (variant?.data[field] !== undefined) {
-      (overrides as Record<string, unknown>)[field] = variant.data[field];
+    const value = variant?.data[field] as unknown;
+    // undefined = inherit the control's value; null = the variant explicitly clears it (e.g. "show all steps").
+    if (value !== undefined) {
+      (overrides as Record<string, unknown>)[field] = value ?? undefined;
     }
   }
   return { entry: { ...entry, data: { ...entry.data, ...overrides } as BuilderOfferFlowData }, assignment };
