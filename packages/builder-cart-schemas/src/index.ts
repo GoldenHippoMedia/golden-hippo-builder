@@ -31,6 +31,9 @@ export {
   OfferFlowOrderType,
   PreviousPurchaseLookback,
   type BuilderOfferFlowContent,
+  type BuilderOfferFlowData,
+  type OfferFlowSplitTest,
+  type OfferFlowSplitTestStatus,
   type BuilderBlogCategoryContent,
   type BuilderBlogCommentContent,
   type BuilderProductContent,
@@ -76,3 +79,14 @@ export {
 
 export { applyProfileReferenceRules } from './utils';
 export { selectOfferFlow, doesFlowMatchOrder, countMatchedProducts, type PurchasedLineItem } from './utils';
+export {
+  SPLIT_TEST_VARIANT_FIELDS,
+  getSplitTestVariants,
+  isSplitTestRunning,
+  hashToUnitInterval,
+  pickSplitTestVariant,
+  applySplitTestVariant,
+  type SplitTestEntry,
+  type SplitTestVariant,
+  type SplitTestAssignment,
+} from './utils';

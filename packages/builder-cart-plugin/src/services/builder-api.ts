@@ -94,6 +94,8 @@ class BuilderApi {
     const data = JSON.parse(JSON.stringify(source.data ?? {}));
     data.name = name;
     data.isDefault = false;
+    // A copy starts as a plain flow — it doesn't inherit the source's split test (variations aren't copied).
+    delete data.splitTest;
     return this.context.createContent('offer-flow', {
       name,
       published: 'draft',
@@ -102,17 +104,25 @@ class BuilderApi {
   }
 
   async saveOfferFlow(entryId: string, data: Record<string, any>): Promise<void> {
+    await this.patchOfferFlow(entryId, { data });
+  }
+
+  /**
+   * PATCH any part of an offer-flow entry through the Write API (`data`, `testRatio`, `variations`). Split test
+   * changes go live immediately, which is why the `splitTest.status` marker gates whether variations are served.
+   */
+  async patchOfferFlow(entryId: string, body: Record<string, any>): Promise<void> {
     const resp = await fetch(`https://builder.io/api/v1/write/offer-flow/${entryId}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.privateApiKey}`,
       },
-      body: JSON.stringify({ data }),
+      body: JSON.stringify(body),
     });
     if (!resp.ok) {
-      const body = await resp.text();
-      throw new Error(`Failed to save offer flow: ${resp.status} ${body}`);
+      const text = await resp.text();
+      throw new Error(`Failed to save offer flow: ${resp.status} ${text}`);
     }
   }
 

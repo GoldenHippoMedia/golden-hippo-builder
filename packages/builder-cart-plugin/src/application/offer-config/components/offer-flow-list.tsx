@@ -4,12 +4,14 @@ import {
   BuilderOfferFlowContent,
   BuilderOfferTemplateContent,
   BuilderProductContent,
-  OfferType,
   PreviousPurchaseLookback,
+  type OfferFlowSplitTestStatus,
 } from '@goldenhippo/builder-cart-schemas';
 import { type CommerceOffer } from '@services/commerce-api';
-import { offerName, offerQuantityLabel } from './offer-summary';
+import FlowStepStrip, { type FlowStep } from './flow-step-strip';
+import SplitTestGroup from './split-test-group';
 import { productRefId, templateRefId } from '../refs';
+import { isSplitTestFlow } from '../flow-filters';
 
 interface OfferFlowListProps {
   flows: BuilderOfferFlowContent[];
@@ -19,49 +21,21 @@ interface OfferFlowListProps {
   onSelect: (id: string) => void;
   onCreate: () => void;
   onDuplicate: (flow: BuilderOfferFlowContent) => void;
+  canWrite: boolean;
+  busy: boolean;
+  onDraftSplitTest: (flow: BuilderOfferFlowContent) => void;
+  onEditVariant: (flowId: string, variantId: string | null) => void;
+  onSaveWeights: (flow: BuilderOfferFlowContent, percents: Record<string, number>) => void;
+  onAddVariant: (flow: BuilderOfferFlowContent) => void;
+  onRemoveVariant: (flow: BuilderOfferFlowContent, variantId: string) => void;
+  onRenameVariant: (flow: BuilderOfferFlowContent, variantId: string, name: string) => void;
+  onSetStatus: (flow: BuilderOfferFlowContent, status: OfferFlowSplitTestStatus) => void;
+  onEnd: (flow: BuilderOfferFlowContent, winnerId: string) => void;
 }
 
-const DISPLAY_MAX_OFFER_NAMES = 3;
-
-type Step = NonNullable<NonNullable<BuilderOfferFlowContent['data']>['steps']>[number];
+type Step = FlowStep;
 
 const productRefName = (entry: any): string | undefined => entry?.product?.value?.name;
-
-//Placeholder for offer templates with {{ count }} offers
-const MiniGlyph: React.FC<{ count: number; empty?: boolean }> = ({ count, empty }) => {
-  const n = empty ? 1 : Math.max(1, count);
-  const cols = n <= 3 ? n : Math.ceil(Math.sqrt(n));
-  const rows = Math.ceil(n / cols);
-  return (
-    <span
-      className={`grid h-9 w-9 shrink-0 gap-[2px] rounded-md border p-1.5 ${
-        empty ? 'border-dashed border-[var(--border-strong)]' : 'border-[var(--border-glass)]'
-      }`}
-      style={{ gridTemplateColumns: `repeat(${cols},1fr)`, gridTemplateRows: `repeat(${rows},1fr)` }}
-    >
-      {Array.from({ length: n }).map((_, k) => (
-        <span
-          key={k}
-          className="rounded-[2px]"
-          style={{
-            background: empty ? 'var(--border-strong)' : 'color-mix(in srgb, var(--accent) 55%, var(--border-strong))',
-          }}
-        />
-      ))}
-    </span>
-  );
-};
-
-//Format dollars $47.00 -> $47, $47.14 -> $47.15
-const money = (n: number | undefined): string => {
-  const v = n ?? 0;
-  return `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
-};
-
-const offerQtyLabel = (offer: CommerceOffer): string => {
-  const base = offerQuantityLabel(offer);
-  return offer.subscription ? `${base} subscription`.trim() : base;
-};
 
 const byListOrder = (a: BuilderOfferFlowContent, b: BuilderOfferFlowContent): number =>
   Number(b.data?.isDefault ?? false) - Number(a.data?.isDefault ?? false) ||
@@ -75,10 +49,12 @@ const stepLabel = (flow: BuilderOfferFlowContent): string => {
   return `${total} step${total === 1 ? '' : 's'}`;
 };
 
-// "Brand default" when untargeted, else the targeted products by name (first two + a count).
+// "Brand default" when untargeted and default, else the targeted products by name (first two + a count).
 const targetingLabel = (flow: BuilderOfferFlowContent, nameById: Map<string, string>): string => {
   const conditions = flow.data?.conditions ?? [];
-  if (conditions.length === 0) return 'Brand default';
+  // No conditions only means "brand default" when the flow is actually the default; otherwise nothing ever selects it.
+  if (conditions.length === 0)
+    return flow.data?.isDefault === true ? 'Brand default' : 'No targeting — cannot be reached';
 
   const names: string[] = [];
   let entries = 0;
@@ -143,6 +119,16 @@ const OfferFlowList: React.FC<OfferFlowListProps> = ({
   onSelect,
   onCreate,
   onDuplicate,
+  canWrite,
+  busy,
+  onDraftSplitTest,
+  onEditVariant,
+  onSaveWeights,
+  onAddVariant,
+  onRemoveVariant,
+  onRenameVariant,
+  onSetStatus,
+  onEnd,
 }) => {
   if (flows.length === 0) {
     return (
@@ -169,6 +155,27 @@ const OfferFlowList: React.FC<OfferFlowListProps> = ({
         const chips = exclusionChips(flow);
         const warnings = configWarnings(flow);
         const steps: Step[] = flow.data?.steps ?? [];
+        if (isSplitTestFlow(flow)) {
+          return (
+            <SplitTestGroup
+              key={flow.id}
+              flow={flow}
+              offerCountById={offerCountById}
+              offerById={offerById}
+              targeting={targetingLabel(flow, nameById)}
+              chips={chips}
+              canWrite={canWrite}
+              busy={busy}
+              onEditVariant={onEditVariant}
+              onSaveWeights={onSaveWeights}
+              onAddVariant={onAddVariant}
+              onRemoveVariant={onRemoveVariant}
+              onRenameVariant={onRenameVariant}
+              onSetStatus={onSetStatus}
+              onEnd={onEnd}
+            />
+          );
+        }
         return (
           <div
             key={flow.id}
@@ -203,6 +210,21 @@ const OfferFlowList: React.FC<OfferFlowListProps> = ({
                     ⚠ {warnings.length} issue{warnings.length === 1 ? '' : 's'}
                   </span>
                 )}
+                <span className="ml-auto" />
+                {canWrite && (
+                  <button
+                    type="button"
+                    title="Draft a split test of this flow against variants — nothing goes live until you start it"
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDraftSplitTest(flow);
+                    }}
+                    className="shrink-0 cursor-pointer rounded-md border border-[var(--border-glass)] px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed"
+                  >
+                    Draft split test
+                  </button>
+                )}
                 <button
                   type="button"
                   title="Duplicate this flow"
@@ -211,7 +233,7 @@ const OfferFlowList: React.FC<OfferFlowListProps> = ({
                     e.stopPropagation();
                     onDuplicate(flow);
                   }}
-                  className="ml-auto shrink-0 cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
+                  className="shrink-0 cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-glass-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
                 >
                   <svg
                     width="15"
@@ -245,112 +267,7 @@ const OfferFlowList: React.FC<OfferFlowListProps> = ({
                   ))}
                 </div>
               )}
-              {steps.length > 0 && (
-                // Steps run left-to-right; the strip scrolls horizontally when a flow has many.
-                <div className="mt-2 flex items-stretch gap-1.5 overflow-x-auto pb-1">
-                  {steps.map((step, i) => {
-                    const hasTemplate = Boolean(templateRefId(step));
-                    const offerCount = offerCountById.get(templateRefId(step)) ?? 1;
-                    const poolSize = step.offers?.length ?? 0;
-                    const backups = hasTemplate ? Math.max(0, poolSize - offerCount) : 0;
-                    const title = hasTemplate
-                      ? `Step ${i + 1} — presents ${offerCount} offer${offerCount === 1 ? '' : 's'}, ${poolSize} in pool` +
-                        (backups > 0 ? ` (${backups} backup${backups === 1 ? '' : 's'})` : '')
-                      : `Step ${i + 1} — no template, ${poolSize} in pool`;
-                    const entries = (step.offers ?? [])
-                      .map((e) => e?.offer)
-                      .filter((id): id is string => Boolean(id))
-                      .map((id) => ({ id, offer: offerById.get(id) }));
-                    const shown = entries.slice(0, DISPLAY_MAX_OFFER_NAMES);
-                    const more = entries.length - shown.length;
-                    // The first `offerCount` offers are live; the rest are backups.
-                    const backupBoundary = hasTemplate && entries.length > offerCount ? offerCount : -1;
-                    const stepLabelClass =
-                      'mb-1 pl-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]';
-                    return (
-                      <React.Fragment key={i}>
-                        {i > 0 && (
-                          // Matches the step column so the arrow lines up with the card, not the label.
-                          <div className="flex shrink-0 flex-col" aria-hidden>
-                            <span className={`${stepLabelClass} opacity-0`}>Step</span>
-                            <span className="flex flex-1 items-center px-0.5 text-[var(--text-muted)]">→</span>
-                          </div>
-                        )}
-                        <div className="flex shrink-0 flex-col">
-                          <span className={stepLabelClass}>Step {i + 1}</span>
-                          <div className="flex w-[200px] flex-1 flex-col rounded-lg border border-[var(--border-glass)] bg-[var(--bg-secondary)] p-2">
-                            <div className="flex items-center gap-2" title={title}>
-                              <MiniGlyph count={offerCount} empty={!hasTemplate} />
-                              <span className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
-                                {hasTemplate ? `${offerCount} offer${offerCount === 1 ? '' : 's'}` : 'No template'}
-                                <span className="text-[var(--text-muted)]"> · {poolSize} in pool</span>
-                              </span>
-                            </div>
-                            <div className="mt-1.5 flex flex-col gap-1">
-                              {entries.length === 0 ? (
-                                <span className="text-[11px] italic text-[var(--text-muted)]">No offers</span>
-                              ) : (
-                                <>
-                                  {shown.map(({ id, offer }, ni) => {
-                                    const name = offer ? offerName(offer) : id;
-                                    const isUpsell = offer?.type === OfferType.Upsell;
-                                    return (
-                                      <React.Fragment key={ni}>
-                                        {ni === backupBoundary && (
-                                          <div className="my-0.5 flex items-center gap-1.5 text-[8px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
-                                            <span className="h-px flex-1 bg-[var(--border-glass)]" />
-                                            Backups
-                                            <span className="h-px flex-1 bg-[var(--border-glass)]" />
-                                          </div>
-                                        )}
-                                        <div className="flex items-start gap-1.5">
-                                          <span
-                                            className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${
-                                              offer
-                                                ? isUpsell
-                                                  ? 'bg-[var(--success)]'
-                                                  : 'bg-[#60a5fa]'
-                                                : 'bg-[var(--text-muted)]'
-                                            }`}
-                                            title={offer ? offer.type : undefined}
-                                          />
-                                          <div className="min-w-0">
-                                            <div
-                                              className="truncate text-[11px] text-[var(--text-primary)]"
-                                              title={name}
-                                            >
-                                              {name}
-                                            </div>
-                                            {offer && (
-                                              <div className="text-[10px] text-[var(--text-muted)]">
-                                                <span className="text-[var(--text-secondary)]">
-                                                  {offerQtyLabel(offer)}
-                                                </span>
-                                                {' · '}
-                                                <span className="line-through">{money(offer.retailPrice)}</span>{' '}
-                                                <span className="font-semibold text-[var(--text-secondary)]">
-                                                  {money(offer.salePrice)}
-                                                </span>
-                                              </div>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </React.Fragment>
-                                    );
-                                  })}
-                                  {more > 0 && (
-                                    <span className="pl-3 text-[10px] text-[var(--text-muted)]">+{more} more</span>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              )}
+              <FlowStepStrip steps={steps} offerCountById={offerCountById} offerById={offerById} />
             </div>
             <div className="flex shrink-0 items-center gap-3">
               <svg

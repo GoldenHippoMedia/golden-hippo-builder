@@ -32,6 +32,9 @@ export { createProductGroupModel, type BuilderProductGroupContent, ProductGroupT
 export {
   createOfferFlowModel,
   type BuilderOfferFlowContent,
+  type BuilderOfferFlowData,
+  type OfferFlowSplitTest,
+  type OfferFlowSplitTestStatus,
   OfferType,
   OfferFlowConditionType,
   OfferFlowOrderType,
