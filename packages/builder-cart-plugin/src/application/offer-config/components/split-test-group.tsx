@@ -64,6 +64,8 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
   );
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [ending, setEnding] = useState(false);
+  // A second step before anything destructive is written: the losing variants are removed for good.
+  const [confirming, setConfirming] = useState<'end' | 'discard' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const renameDone = useRef(false);
@@ -86,6 +88,7 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
     return d?.stepTarget && d.stepTarget < n ? `Shows ${d.stepTarget} of ${n} steps` : `${n} step${n === 1 ? '' : 's'}`;
   };
 
+  const winnerRow = rows.find((r) => r.id === winner);
   const testName = flow.data?.splitTest?.name || flow.data?.name || 'Split test';
   const resultsUrl = flow.id ? `https://builder.io/content/${flow.id}` : undefined;
   // A flow is only ever selected if it's active and either targets products or is the brand default.
@@ -168,12 +171,23 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
             </button>
           )}
           {canWrite && status !== 'draft' && (
-            <button className={ghostButton} disabled={busy} onClick={() => setEnding((v) => !v)}>
+            <button
+              className={ghostButton}
+              disabled={busy}
+              onClick={() => {
+                setConfirming(null);
+                setEnding((v) => !v);
+              }}
+            >
               End test…
             </button>
           )}
           {canWrite && status === 'draft' && (
-            <button className={ghostButton} disabled={busy} onClick={() => onEnd(flow, flow.id ?? '')}>
+            <button
+              className={ghostButton}
+              disabled={busy}
+              onClick={() => (rows.length > 1 ? setConfirming('discard') : onEnd(flow, flow.id ?? ''))}
+            >
               Discard test
             </button>
           )}
@@ -234,19 +248,55 @@ const SplitTestGroup: React.FC<SplitTestGroupProps> = ({
               {r.name}
             </label>
           ))}
-          <button
-            className={primaryButton}
-            disabled={busy || !winner}
-            onClick={() => {
-              setEnding(false);
-              onEnd(flow, winner);
-            }}
-          >
-            End test
+          <button className={primaryButton} disabled={busy || !winner} onClick={() => setConfirming('end')}>
+            Continue
           </button>
           <span className="text-[11px] text-[var(--text-muted)]">
             The kept variant becomes this flow; the others are removed.
           </span>
+        </div>
+      )}
+
+      {confirming && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-[var(--border-glass)] bg-[var(--error)]/10 px-4 py-3 text-[12px] text-[var(--error)]">
+          <span className="min-w-0 flex-1">
+            {confirming === 'end' ? (
+              <>
+                <span className="font-semibold">End the test and keep {winnerRow?.name}?</span> {rows.length - 1} other
+                variant{rows.length - 1 === 1 ? '' : 's'} (
+                {rows
+                  .filter((r) => r.id !== winner)
+                  .map((r) => r.name)
+                  .join(', ')}
+                ) and {rows.length - 1 === 1 ? 'its' : 'their'} steps will be permanently removed.{' '}
+                {winnerRow?.isControl
+                  ? 'The flow keeps its current steps.'
+                  : `The flow will take ${winnerRow?.name}'s steps and step target.`}{' '}
+                This can't be undone from here.
+              </>
+            ) : (
+              <>
+                <span className="font-semibold">Discard this draft test?</span> {rows.length - 1} variant
+                {rows.length - 1 === 1 ? '' : 's'} and {rows.length - 1 === 1 ? 'its' : 'their'} steps will be
+                permanently removed. Control is unchanged.
+              </>
+            )}
+          </span>
+          <button
+            className="inline-flex cursor-pointer items-center rounded-md bg-[var(--error)] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={busy || (confirming === 'end' && !winner)}
+            onClick={() => {
+              const kind = confirming;
+              setConfirming(null);
+              setEnding(false);
+              onEnd(flow, kind === 'end' ? winner : (flow.id ?? ''));
+            }}
+          >
+            {confirming === 'end' ? 'Yes, end test' : 'Yes, discard'}
+          </button>
+          <button className={ghostButton} onClick={() => setConfirming(null)}>
+            {confirming === 'end' ? 'Back' : 'Cancel'}
+          </button>
         </div>
       )}
 

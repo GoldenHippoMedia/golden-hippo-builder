@@ -11,6 +11,8 @@ import {
 import ProductPicker from './product-picker';
 import Select from './select';
 import { contentRef, productRefId } from '../refs';
+import { isSplitTestFlow, splitTestStatusOf } from '../flow-filters';
+import { variantRows } from '../split-test-writes';
 
 const ORDER_TYPE_OPTIONS = [
   { value: 'one', label: 'One-time' },
@@ -73,6 +75,50 @@ const rowToLineItem = (row: CartRow, familyByEntry: Map<string, string | undefin
 
 const iconButtonClass =
   'shrink-0 rounded-md border border-[var(--border-glass)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] cursor-pointer transition-colors hover:border-[var(--error)]/40 hover:text-[var(--error)] disabled:cursor-not-allowed disabled:opacity-40';
+
+/** Tells the author the selected flow is a split test, and which variants it would be split across. */
+const SplitTestNote: React.FC<{ flow: BuilderOfferFlowContent }> = ({ flow }) => {
+  const status = splitTestStatusOf(flow);
+  const running = status === 'running';
+  const rows = variantRows(flow);
+  return (
+    <div
+      className={`mt-3 rounded-lg border px-3 py-2.5 text-[12px] ${
+        running
+          ? 'border-[var(--success)]/40 bg-[var(--success)]/10'
+          : 'border-[var(--border-glass)] bg-[var(--bg-glass)]'
+      }`}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)]">Split test</span>
+        <span
+          className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+            running
+              ? 'border-[var(--success)]/40 text-[var(--success)]'
+              : 'border-[var(--warning)]/40 text-[var(--warning)]'
+          }`}
+        >
+          {status}
+        </span>
+      </div>
+      <p className="mt-1 text-[var(--text-secondary)]">
+        {running
+          ? `This flow is being split tested. Each order is assigned one of ${rows.length} variants by its order ID, so which one this cart sees can't be predicted here.`
+          : `This flow has a split test that is ${status === 'draft' ? 'a draft' : status}, so only Control is served right now.`}
+      </p>
+      <div className="mt-2 flex flex-col gap-1">
+        {rows.map((row) => (
+          <div key={row.id} className="flex items-center gap-2 text-[12px]">
+            <span className="truncate text-[var(--text-primary)]">{row.name}</span>
+            <span className="ml-auto shrink-0 text-[var(--text-muted)]">
+              {running || row.isControl ? `${running ? row.percent : 100}%` : 'not live'}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 const FlowSimulator: React.FC<FlowSimulatorProps> = ({
   flows,
@@ -276,6 +322,8 @@ const FlowSimulator: React.FC<FlowSimulatorProps> = ({
                 </p>
 
                 {isDefaultFallback && createButton}
+
+                {isSplitTestFlow(winner) && <SplitTestNote flow={winner} />}
 
                 {contenders.length > 1 && (
                   <div className="mt-3 border-t border-[var(--border-glass)] pt-3">

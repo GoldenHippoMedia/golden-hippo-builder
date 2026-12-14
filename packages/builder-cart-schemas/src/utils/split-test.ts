@@ -96,15 +96,29 @@ export const pickSplitTestVariant = (entry: SplitTestEntry, orderId: string): Sp
 };
 
 /**
- * Applies the assigned variant to the entry: base data, with only the variant-controlled fields overridden.
- * Returns the entry unchanged (and a null assignment) when it isn't a running split test.
+ * Looks a variant up by id instead of hashing, ignoring the test's status. This is for previewing a specific
+ * variant (drafts and paused tests included), not for serving traffic. Returns null when the entry has no
+ * variations or no variant has that id. The control's id is the entry id.
  */
-export const applySplitTestVariant = <T extends SplitTestEntry>(
-  entry: T,
-  orderId: string,
-): { entry: T; assignment: SplitTestAssignment | null } => {
-  const assignment = pickSplitTestVariant(entry, orderId);
-  if (!assignment || assignment.isControl) return { entry, assignment };
+export const getSplitTestAssignmentById = (entry: SplitTestEntry, variantId: string): SplitTestAssignment | null => {
+  if (Object.keys(entry.variations ?? {}).length === 0) return null;
+  const variant = getSplitTestVariants(entry).find((v) => v.id === variantId);
+  if (!variant) return null;
+  return {
+    testId: entry.id ?? '',
+    variantId: variant.id,
+    variantName: variant.name,
+    isControl: variant.isControl,
+    weight: variant.weight,
+  };
+};
+
+/**
+ * Applies an assignment to the entry: base data, with only the variant-controlled fields overridden.
+ * The control assignment returns the entry unchanged.
+ */
+export const applySplitTestAssignment = <T extends SplitTestEntry>(entry: T, assignment: SplitTestAssignment): T => {
+  if (assignment.isControl) return entry;
 
   const variant = getSplitTestVariants(entry).find((v) => v.id === assignment.variantId);
   const overrides: Partial<BuilderOfferFlowData> = {};
@@ -115,5 +129,18 @@ export const applySplitTestVariant = <T extends SplitTestEntry>(
       (overrides as Record<string, unknown>)[field] = value ?? undefined;
     }
   }
-  return { entry: { ...entry, data: { ...entry.data, ...overrides } as BuilderOfferFlowData }, assignment };
+  return { ...entry, data: { ...entry.data, ...overrides } as BuilderOfferFlowData };
+};
+
+/**
+ * Assigns the order to a variant by hash and applies it.
+ * Returns the entry unchanged (and a null assignment) when it isn't a running split test.
+ */
+export const applySplitTestVariant = <T extends SplitTestEntry>(
+  entry: T,
+  orderId: string,
+): { entry: T; assignment: SplitTestAssignment | null } => {
+  const assignment = pickSplitTestVariant(entry, orderId);
+  if (!assignment) return { entry, assignment };
+  return { entry: applySplitTestAssignment(entry, assignment), assignment };
 };

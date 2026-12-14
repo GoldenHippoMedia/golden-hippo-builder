@@ -21,6 +21,8 @@ export {
   hashToUnitInterval,
   pickSplitTestVariant,
   applySplitTestVariant,
+  applySplitTestAssignment,
+  getSplitTestAssignmentById,
   type SplitTestEntry,
   type SplitTestVariant,
   type SplitTestAssignment,

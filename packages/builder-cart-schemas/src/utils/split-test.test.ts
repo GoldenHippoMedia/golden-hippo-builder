@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applySplitTestAssignment,
   applySplitTestVariant,
+  getSplitTestAssignmentById,
   getSplitTestVariants,
   hashToUnitInterval,
   isSplitTestRunning,
@@ -133,5 +135,42 @@ describe('applySplitTestVariant', () => {
     const result = applySplitTestVariant(e, 'any-order');
     expect(result.assignment?.variantId).toBe('v1');
     expect(result.entry.data?.stepTarget).toBeUndefined();
+  });
+});
+
+describe('getSplitTestAssignmentById / applySplitTestAssignment', () => {
+  it('finds a variant by id whatever the test status, so drafts can be previewed', () => {
+    for (const status of ['draft', 'running', 'paused', 'ended', undefined] as const) {
+      const assignment = getSplitTestAssignmentById(entry(status), 'v1');
+      expect(assignment).toMatchObject({
+        testId: 'flow1',
+        variantId: 'v1',
+        variantName: 'Variant B',
+        isControl: false,
+      });
+    }
+  });
+
+  it('treats the entry id as the control', () => {
+    expect(getSplitTestAssignmentById(entry('draft'), 'flow1')).toMatchObject({
+      variantId: 'flow1',
+      variantName: 'Control',
+      isControl: true,
+    });
+  });
+
+  it('returns null for an unknown variant or an entry with no variations', () => {
+    expect(getSplitTestAssignmentById(entry('running'), 'nope')).toBeNull();
+    expect(getSplitTestAssignmentById(entry('running', { variations: {} }), 'flow1')).toBeNull();
+  });
+
+  it('applies only the variant-controlled fields and leaves the control untouched', () => {
+    const e = entry('draft');
+    const variant = applySplitTestAssignment(e, getSplitTestAssignmentById(e, 'v1')!);
+    expect(variant.data?.steps).toEqual([{ offers: [{ offer: 'b-offer' }] }]);
+    expect(variant.data?.stepTarget).toBe(3);
+    expect(variant.data?.name).toBe('Base');
+    expect(variant.data?.priority).toBe(5);
+    expect(applySplitTestAssignment(e, getSplitTestAssignmentById(e, 'flow1')!)).toBe(e);
   });
 });
