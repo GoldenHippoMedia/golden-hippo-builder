@@ -24,11 +24,11 @@ type ConditionProduct = NonNullable<
   NonNullable<NonNullable<BuilderOfferFlowContent['data']>['conditions']>[number]['products']
 >[number];
 
-/** Minimal enriched product reference — only `gh.productionId` (the family id) is read by the matcher. */
-const productRef = (productionId: string): ConditionProduct['product'] =>
+/** Minimal enriched product reference — the matcher reads `gh.slug` and `gh.type`. */
+const productRef = (slug: string, extra: { type?: string } = {}): ConditionProduct['product'] =>
   ({
-    id: `ref-${productionId}`,
-    value: { id: `entry-${productionId}`, data: { gh: { productionId } } },
+    id: `ref-${slug}`,
+    value: { id: `entry-${slug}`, data: { gh: { slug, productionId: `prod-${slug}`, type: 'Product', ...extra } } },
   }) as ConditionProduct['product'];
 
 const flow = (
@@ -41,12 +41,11 @@ const purchasedProduct = (products: ConditionProduct[]) => ({
   products,
 });
 
-const item = (over: Partial<PurchasedLineItem> = {}): PurchasedLineItem => ({
-  familyId: 'a19FAM000van',
-  representsQuantity: 1,
-  isSubscription: false,
-  ...over,
-});
+/** A line whose slug follows its family id unless a test says otherwise. */
+const item = (over: Partial<PurchasedLineItem> = {}): PurchasedLineItem => {
+  const familyId = over.familyId ?? 'a19FAM000van';
+  return { familyId, familySlug: familyId, representsQuantity: 1, isSubscription: false, ...over };
+};
 
 describe('doesFlowMatchOrder', () => {
   it('matches on the product reference alone', () => {
@@ -78,7 +77,7 @@ describe('doesFlowMatchOrder', () => {
   // A caller that cannot resolve the SKU's pack size or rebill flag still matches family-only
   // conditions, but must not satisfy one that narrows on the fact it is missing.
   it('fails closed when the line lacks the narrowed fact', () => {
-    const bare: PurchasedLineItem = { familyId: 'a19FAM000van' };
+    const bare: PurchasedLineItem = { familyId: 'a19FAM000van', familySlug: 'a19FAM000van' };
     const familyOnly = flow({ conditions: [purchasedProduct([{ product: productRef('a19FAM000van') }])] });
     const needsQty = flow({
       conditions: [purchasedProduct([{ product: productRef('a19FAM000van'), representsQuantity: 3 }])],
@@ -94,10 +93,49 @@ describe('doesFlowMatchOrder', () => {
     expect(doesFlowMatchOrder([bare], needsSub)).toBe(false);
   });
 
-  it('compares family ids exactly (case-sensitive)', () => {
+  it('compares slugs ignoring case and surrounding whitespace', () => {
     const f = flow({ conditions: [purchasedProduct([{ product: productRef('A19FAM000VAN') }])] });
     expect(doesFlowMatchOrder([item({ familyId: 'A19FAM000VAN' })], f)).toBe(true);
-    expect(doesFlowMatchOrder([item({ familyId: 'a19fam000van' })], f)).toBe(false);
+    expect(doesFlowMatchOrder([item({ familyId: 'x', familySlug: ' a19fam000van ' })], f)).toBe(true);
+  });
+
+  // Builder product entries are synced from production, so `gh.productionId` is the production Salesforce id
+  // everywhere and never equals a UAT order's family id. The slug is the cross-environment key.
+  describe('matching on slug', () => {
+    const entry = (slug: string, type = 'Product') =>
+      flow({ conditions: [purchasedProduct([{ product: productRef(slug, { type }) }])] });
+
+    it('matches when the slugs agree even though the ids come from different orgs', () => {
+      expect(
+        doesFlowMatchOrder([item({ familyId: 'uat-org-id', familySlug: 'bio-complete-3' })], entry('bio-complete-3')),
+      ).toBe(true);
+    });
+
+    it('does not match when the slugs differ, even if the ids are identical', () => {
+      expect(
+        doesFlowMatchOrder(
+          [item({ familyId: 'prod-bio-complete-3', familySlug: 'total-restore' })],
+          entry('bio-complete-3'),
+        ),
+      ).toBe(false);
+    });
+
+    it('never matches a line or entry without a slug, whatever the ids say', () => {
+      expect(doesFlowMatchOrder([{ familyId: 'prod-bio-complete-3' }], entry('bio-complete-3'))).toBe(false);
+      expect(doesFlowMatchOrder([item({ familySlug: '  ' })], entry('  '))).toBe(false);
+    });
+
+    it('never matches a bundle entry to a family line', () => {
+      expect(
+        doesFlowMatchOrder([item({ familyId: 'x', familySlug: 'bio-complete-3' })], entry('bio-complete-3', 'Bundle')),
+      ).toBe(false);
+    });
+
+    it('still applies representsQuantity on a slug match', () => {
+      const f = flow({ conditions: [purchasedProduct([{ product: productRef('bc3'), representsQuantity: 3 }])] });
+      expect(doesFlowMatchOrder([item({ familyId: 'u', familySlug: 'bc3', representsQuantity: 3 })], f)).toBe(true);
+      expect(doesFlowMatchOrder([item({ familyId: 'u', familySlug: 'bc3', representsQuantity: 6 })], f)).toBe(false);
+    });
   });
 
   // Flavor lives at the family level, so each flavor is its own family and must be listed

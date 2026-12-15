@@ -6,8 +6,15 @@ import {
 } from '../data/offer-flow.model';
 
 export interface PurchasedLineItem {
-  /** Salesforce id of the Product Family, matched against the condition product's `gh.productionId`. */
+  /** Salesforce id of the Product Family. Used to count distinct families, not to match conditions. */
   familyId: string;
+  /**
+   * Slug of the Product Family; this is what condition products are matched on. Builder product entries are
+   * synced from production, so `gh.productionId` holds the production Salesforce id in every environment and
+   * never equals a UAT order's family id, while the slug is the same everywhere. A line without a slug
+   * cannot match a condition.
+   */
+  familySlug?: string;
   representsQuantity?: number;
   isSubscription?: boolean;
 }
@@ -15,12 +22,26 @@ export interface PurchasedLineItem {
 type OfferFlowCondition = NonNullable<NonNullable<BuilderOfferFlowContent['data']>['conditions']>[number];
 type OfferFlowConditionProduct = NonNullable<OfferFlowCondition['products']>[number];
 
+/** Exact id comparison, used by the exclusion filters where both ids come from the same org's catalog and orders. */
 const sameFamily = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a === b;
+
+const normalizeSlug = (slug: string | undefined): string => (slug ?? '').trim().toLowerCase();
+
+/**
+ * Whether a line's product family is the condition product's family: the slugs must both be present and
+ * equal (ignoring case and surrounding whitespace). Bundle entries carry a bundle slug, not a family slug,
+ * so they never match a family line.
+ */
+const isSameFamilyAsEntry = (item: PurchasedLineItem, entry: OfferFlowConditionProduct): boolean => {
+  const gh = entry.product?.value?.data?.gh;
+  if (gh?.type === 'Bundle') return false;
+  const entrySlug = normalizeSlug(gh?.slug);
+  return entrySlug !== '' && entrySlug === normalizeSlug(item.familySlug);
+};
 
 /** True when a line item satisfies one condition-product entry, including its optional narrowing. */
 const doesItemMatchConditionProduct = (item: PurchasedLineItem, entry: OfferFlowConditionProduct): boolean => {
-  const familyId = entry.product?.value?.data?.gh?.productionId;
-  if (!sameFamily(familyId, item.familyId)) return false;
+  if (!isSameFamilyAsEntry(item, entry)) return false;
 
   const repQty = entry.representsQuantity;
   if (typeof repQty === 'number' && repQty > 0 && item.representsQuantity !== repQty) return false;
