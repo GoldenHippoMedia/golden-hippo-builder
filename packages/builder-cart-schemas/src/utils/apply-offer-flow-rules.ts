@@ -6,8 +6,14 @@ import {
 } from '../data/offer-flow.model';
 
 export interface PurchasedLineItem {
-  /** Salesforce id of the Product Family, matched against the condition product's `gh.productionId`. */
+  /** Salesforce id of the Product Family. Only comparable with `gh.productionId` when both come from the same org. */
   familyId: string;
+  /**
+   * Slug of the Product Family. Preferred over `familyId` for matching because Builder product entries are
+   * synced from production: `gh.productionId` holds the production Salesforce id in every environment, so
+   * ids from a UAT order never equal it, while the slug is the same everywhere.
+   */
+  familySlug?: string;
   representsQuantity?: number;
   isSubscription?: boolean;
 }
@@ -17,10 +23,24 @@ type OfferFlowConditionProduct = NonNullable<OfferFlowCondition['products']>[num
 
 const sameFamily = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a === b;
 
+const normalizeSlug = (slug: string | undefined): string => (slug ?? '').trim().toLowerCase();
+
+/**
+ * Whether a line's product family is the condition product's family. The slug decides when both sides have
+ * one (a different slug is a different family, whatever the ids say); otherwise the production id is compared.
+ * Bundle entries carry a bundle slug, not a family slug, so they are matched by id only.
+ */
+const isSameFamilyAsEntry = (item: PurchasedLineItem, entry: OfferFlowConditionProduct): boolean => {
+  const gh = entry.product?.value?.data?.gh;
+  const entrySlug = gh?.type === 'Bundle' ? '' : normalizeSlug(gh?.slug);
+  const itemSlug = normalizeSlug(item.familySlug);
+  if (entrySlug && itemSlug) return entrySlug === itemSlug;
+  return sameFamily(gh?.productionId, item.familyId);
+};
+
 /** True when a line item satisfies one condition-product entry, including its optional narrowing. */
 const doesItemMatchConditionProduct = (item: PurchasedLineItem, entry: OfferFlowConditionProduct): boolean => {
-  const familyId = entry.product?.value?.data?.gh?.productionId;
-  if (!sameFamily(familyId, item.familyId)) return false;
+  if (!isSameFamilyAsEntry(item, entry)) return false;
 
   const repQty = entry.representsQuantity;
   if (typeof repQty === 'number' && repQty > 0 && item.representsQuantity !== repQty) return false;
