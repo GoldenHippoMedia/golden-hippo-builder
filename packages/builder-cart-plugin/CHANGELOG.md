@@ -1,5 +1,14 @@
 # @goldenhippo/builder-cart-plugin
 
+## 1.1.1
+
+### Patch Changes
+
+- [#125](https://github.com/GoldenHippoMedia/golden-hippo-builder/pull/125) [`700a5d0`](https://github.com/GoldenHippoMedia/golden-hippo-builder/commit/700a5d00cf1e011da504149f9d4f09e520d88562) - The flow simulator now matches the simulated cart to flow conditions on the product slug, following the schemas change that matches offer flow conditions on the product family slug instead of the production-only `gh.productionId`. — [@dkidwell999](https://github.com/dkidwell999)
+
+- Updated dependencies [[`14419e5`](https://github.com/GoldenHippoMedia/golden-hippo-builder/commit/14419e595991d65b354ac5b2d3117470a5068b7c)]:
+  - @goldenhippo/builder-cart-schemas@0.29.2
+
 ## 1.1.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @goldenhippo/builder-cart-schemas
 
+## 0.29.2
+
+### Patch Changes
+
+- [#123](https://github.com/GoldenHippoMedia/golden-hippo-builder/pull/123) [`14419e5`](https://github.com/GoldenHippoMedia/golden-hippo-builder/commit/14419e595991d65b354ac5b2d3117470a5068b7c) - Offer flow conditions now match purchased products on the product family slug. Builder product entries are synced from production, so `gh.productionId` holds the production Salesforce id in every environment and never equals a UAT order's family id; the slug is the same everywhere. `PurchasedLineItem` gains an optional `familySlug`. A line or condition product without a slug no longer matches, and bundle entries never match a family line. `familyId` is still used to count distinct matched families. — [@dkidwell999](https://github.com/dkidwell999)
+
 ## 0.29.1
 
 ### Patch Changes
