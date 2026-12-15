@@ -6,12 +6,13 @@ import {
 } from '../data/offer-flow.model';
 
 export interface PurchasedLineItem {
-  /** Salesforce id of the Product Family. Only comparable with `gh.productionId` when both come from the same org. */
+  /** Salesforce id of the Product Family. Used to count distinct families, not to match conditions. */
   familyId: string;
   /**
-   * Slug of the Product Family. Preferred over `familyId` for matching because Builder product entries are
-   * synced from production: `gh.productionId` holds the production Salesforce id in every environment, so
-   * ids from a UAT order never equal it, while the slug is the same everywhere.
+   * Slug of the Product Family; this is what condition products are matched on. Builder product entries are
+   * synced from production, so `gh.productionId` holds the production Salesforce id in every environment and
+   * never equals a UAT order's family id, while the slug is the same everywhere. A line without a slug
+   * cannot match a condition.
    */
   familySlug?: string;
   representsQuantity?: number;
@@ -21,21 +22,18 @@ export interface PurchasedLineItem {
 type OfferFlowCondition = NonNullable<NonNullable<BuilderOfferFlowContent['data']>['conditions']>[number];
 type OfferFlowConditionProduct = NonNullable<OfferFlowCondition['products']>[number];
 
-const sameFamily = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a === b;
-
 const normalizeSlug = (slug: string | undefined): string => (slug ?? '').trim().toLowerCase();
 
 /**
- * Whether a line's product family is the condition product's family. The slug decides when both sides have
- * one (a different slug is a different family, whatever the ids say); otherwise the production id is compared.
- * Bundle entries carry a bundle slug, not a family slug, so they are matched by id only.
+ * Whether a line's product family is the condition product's family: the slugs must both be present and
+ * equal (ignoring case and surrounding whitespace). Bundle entries carry a bundle slug, not a family slug,
+ * so they never match a family line.
  */
 const isSameFamilyAsEntry = (item: PurchasedLineItem, entry: OfferFlowConditionProduct): boolean => {
   const gh = entry.product?.value?.data?.gh;
-  const entrySlug = gh?.type === 'Bundle' ? '' : normalizeSlug(gh?.slug);
-  const itemSlug = normalizeSlug(item.familySlug);
-  if (entrySlug && itemSlug) return entrySlug === itemSlug;
-  return sameFamily(gh?.productionId, item.familyId);
+  if (gh?.type === 'Bundle') return false;
+  const entrySlug = normalizeSlug(gh?.slug);
+  return entrySlug !== '' && entrySlug === normalizeSlug(item.familySlug);
 };
 
 /** True when a line item satisfies one condition-product entry, including its optional narrowing. */
