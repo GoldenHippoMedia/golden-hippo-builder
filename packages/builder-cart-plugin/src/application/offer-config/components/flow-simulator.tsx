@@ -37,10 +37,14 @@ interface CartRow {
   subscription: boolean;
 }
 
-const hydrateFlow = (
-  flow: BuilderOfferFlowContent,
-  familyByEntry: Map<string, string | undefined>,
-): BuilderOfferFlowContent =>
+/** The identifiers of a product entry the matcher reads: conditions match on the slug (see selectOfferFlow). */
+interface ProductKeys {
+  productionId?: string;
+  slug?: string;
+  type?: string;
+}
+
+const hydrateFlow = (flow: BuilderOfferFlowContent, familyByEntry: Map<string, ProductKeys>): BuilderOfferFlowContent =>
   ({
     ...flow,
     data: flow.data && {
@@ -48,7 +52,7 @@ const hydrateFlow = (
       conditions: flow.data.conditions?.map((condition) => ({
         ...condition,
         products: condition.products?.map((pr: any) => {
-          const productionId = familyByEntry.get(productRefId(pr));
+          const keys = familyByEntry.get(productRefId(pr));
           return {
             ...pr,
             product: {
@@ -57,7 +61,7 @@ const hydrateFlow = (
                 ...(pr.product?.value ?? {}),
                 data: {
                   ...(pr.product?.value?.data ?? {}),
-                  gh: { ...(pr.product?.value?.data?.gh ?? {}), productionId },
+                  gh: { ...(pr.product?.value?.data?.gh ?? {}), ...keys },
                 },
               },
             },
@@ -67,8 +71,9 @@ const hydrateFlow = (
     },
   }) as BuilderOfferFlowContent;
 
-const rowToLineItem = (row: CartRow, familyByEntry: Map<string, string | undefined>): PurchasedLineItem => ({
-  familyId: familyByEntry.get(row.productId) ?? '',
+const rowToLineItem = (row: CartRow, familyByEntry: Map<string, ProductKeys>): PurchasedLineItem => ({
+  familyId: familyByEntry.get(row.productId)?.productionId ?? '',
+  familySlug: familyByEntry.get(row.productId)?.slug,
   representsQuantity: row.units.trim() === '' ? undefined : Number(row.units),
   isSubscription: row.subscription,
 });
@@ -131,8 +136,11 @@ const FlowSimulator: React.FC<FlowSimulatorProps> = ({
   const [open, setOpen] = useState(true);
   const [rows, setRows] = useState<CartRow[]>([{ productId: '', units: '', subscription: false }]);
 
-  const familyByEntry = new Map<string, string | undefined>(
-    products.map((p) => [p.id ?? '', p.data?.gh?.productionId]),
+  const familyByEntry = new Map<string, ProductKeys>(
+    products.map((p) => [
+      p.id ?? '',
+      { productionId: p.data?.gh?.productionId, slug: p.data?.gh?.slug, type: p.data?.gh?.type },
+    ]),
   );
   const nameByEntry = new Map<string, string>(products.map((p) => [p.id ?? '', p.name || p.id || 'Untitled product']));
 
