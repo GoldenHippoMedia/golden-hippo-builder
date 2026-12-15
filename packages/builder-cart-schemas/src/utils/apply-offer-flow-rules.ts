@@ -22,6 +22,9 @@ export interface PurchasedLineItem {
 type OfferFlowCondition = NonNullable<NonNullable<BuilderOfferFlowContent['data']>['conditions']>[number];
 type OfferFlowConditionProduct = NonNullable<OfferFlowCondition['products']>[number];
 
+/** Exact id comparison, used by the exclusion filters where both ids come from the same org's catalog and orders. */
+const sameFamily = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a === b;
+
 const normalizeSlug = (slug: string | undefined): string => (slug ?? '').trim().toLowerCase();
 
 /**
