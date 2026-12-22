@@ -82,6 +82,27 @@ export const createFunnelPageModel = (editUrl: string, funnelModelId: string): M
           defaultCollapsed: false,
           helperText: 'Meta Pixel ID',
         },
+        {
+          name: 'wingify',
+          friendlyName: 'Wingify',
+          type: 'object',
+          required: false,
+          defaultCollapsed: false,
+          subFields: [
+            {
+              name: 'enabled',
+              friendlyName: 'Run Wingify on this page',
+              type: 'boolean',
+              required: false,
+              defaultValue: false,
+              defaultCollapsed: false,
+              helperText:
+                "Off by default. Also needs a Wingify account id on the brand's own deployment " +
+                '— one gate without the other does nothing. This space is shared across brands, ' +
+                'so ticking it here affects only the pages this entry serves.',
+            },
+          ],
+        },
       ],
       defaultCollapsed: true,
     },
@@ -138,6 +159,9 @@ export type BuilderFunnelPageContent = BuilderContent &
       };
       tracking?: {
         metaPixel?: string;
+        wingify?: {
+          enabled?: boolean;
+        };
       };
       robotsMeta?: {
         noIndex?: boolean;
